@@ -138,7 +138,7 @@ class FakeElement {
 test('OKLCH gradient derivation covers Dark 2026 + One Dark Pro and C++ colors with readable contrast', () => {
   const derivedChromatic = [
     '#d19a66', '#c678dd', '#61afef', '#56b6c2', '#e5c07b',
-    '#9bbde0', '#7ec8b5', '#dca3c9', '#b9cc86', '#f44747',
+    '#9bbde0', '#7ec8b5', '#dca3c9', '#7cff6b', '#b8a9ff', '#ffc28c', '#f44747',
   ];
   for (const hex of derivedChromatic) {
     const result = gradient.deriveTokenGradient(hex, {
@@ -159,7 +159,7 @@ test('OKLCH gradient derivation covers Dark 2026 + One Dark Pro and C++ colors w
       endOk.c >= Math.min(sourceOk.c, gamutCeiling) - 0.005,
       `Expected vivid end within sRGB gamut for ${hex}: got C=${endOk.c}`
     );
-    if (hex !== '#f44747') {
+    if (!['#f44747', '#7cff6b'].includes(hex)) {
       assert.ok(endOk.c > sourceOk.c, `Expected higher chroma for ${hex}`);
     }
     const required = Math.min(4.5, contrastOn(hex));

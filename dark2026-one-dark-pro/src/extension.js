@@ -41,8 +41,10 @@ async function source(context) {
 }
 
 function activate(context) {
-  context.subscriptions.push(registerConceptHighlighting(vscode, theme.semanticTokenColors['concept:cpp'].foreground,
-    theme.tokenColors.find(rule => rule.name === 'C++ value template parameters').settings.foreground));
+  context.subscriptions.push(registerConceptHighlighting(vscode,
+    theme.semanticTokenColors['concept:cpp'].foreground,
+    theme.tokenColors.find(rule => rule.name === 'C++ value template parameters').settings.foreground,
+    theme.semanticTokenColors['typeParameter:cpp'].foreground));
   context.subscriptions.push(registerEnumTypeHighlighting(vscode,
     theme.semanticTokenColors['enum:cpp'].foreground,
     theme.semanticTokenColors['enumMember:cpp'].foreground));
