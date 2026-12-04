@@ -6,7 +6,7 @@ C++ 使用明亮雾蓝显示命名空间、黄色显示类和结构体名称、�
 
 cpptools 1.35.6 的通用 `type` 分类会让枚举类型名与普通类名同色；仅添加 `enum:cpp` 主题规则不足以解决。扩展现在为显式枚举类型名提供稳定的补充前景色，并调用语言服务的符号高亮取得同文件引用：例如 `enum class DrainDirection` 中的 `DrainDirection` 及本文件引用使用柔玫粉，`class DrainView` 中的 `DrainView` 保留黄色。`enum`、`class` 关键字不涂成类型色，不按同名字符串全局替换。原生服务提供独立 `enum` 分类时自动交给原生语义高亮；可用 `dark2026OneDarkPro.cppEnumTypeHighlighting` 关闭补充层，不需要 Loader。
 
-枚举补充层覆盖当前文件里的声明、前向声明、`using enum` 等显式枚举入口及语言服务返回的同文件符号范围。没有显式枚举入口的其他文件中引用，继续由语言服务配色；不扫描整个工作区或把所有通用类型改成枚举色。
+枚举补充层覆盖当前文件里的声明、前向声明、`using enum` 等显式枚举入口及语言服务返回的同文件符号范围。类模板内的嵌套枚举在 cpptools 1.35.6 下存在两处缺失：声明处符号高亮只返回声明自身、不返回类内及类外引用，且类模板内所有枚举成员均不生成 `enumMember` 语义 token（导致 `StateFlag::eNone` 等引用回退为黄色与红色）。补充层在检测到此类缺失时借助 `vscode.executeDefinitionProvider` 与符号高亮确认并补全类模板枚举类型及成员的同文件引用，保留普通类名、同名其他符号与关键字原色。没有显式枚举入口的其他文件中引用，继续由语言服务配色；不扫描整个工作区或把所有通用类型改成枚举色。
 
 附带语法规则补充 concept 声明、复合约束中的 `noexcept` 和模块 `import`。Concept 优先使用当前语言服务的原生 `concept` 语义分类：通过 VS Code 的公开命令查询 token legend，支持时不添加装饰、不查询定义，也不注册会替换 C++ 语言服务的语义提供器。
 
@@ -38,6 +38,8 @@ SCM 更改统计卡片与源代码管理“图表”的提交悬停卡片统一�
 
 光晕颜色跟随文字，强度按 One Dark Pro 的配色语义组分级：变量、标点和注释较弱，函数、命名空间和关键字居中，类、类型、concept 和枚举较强。命名空间与函数的基础强度均为 0.52，concept 为 0.78，分别按各自的出现频次调整。默认还根据当前可见代码的出现频次调整，越常见越弱。可通过 `dark2026OneDarkPro.glowIntensity` 调整总强度，或用 `dark2026OneDarkPro.frequencyAware` 关闭频次调整；修改后再运行启用或更新命令。同色的语法类型共用一个组，具体算法见完整说明。
 
+启用 Synthwave 后，编辑器与粘性滚动中的代码语法 token 默认开启参考 Woodfish 风格的 OKLCH 渐变着色（`dark2026OneDarkPro.syntaxGradient`）：所有彩色语法（含 C++ 命名空间、concept、枚举类型与枚举成员）从原色出发沿色环旋转并提升鲜艳度，同时保证在 `#121314` 背景上的可读对比度；默认中性前景文字为柔和淡彩虹，标点与注释仅做轻微偏移。字符串（`#98C379` 语义组）默认启用高可读性 9 色彩虹渐变（`dark2026OneDarkPro.stringRainbow`），跨 50 字符或空格拆分的长字符串会自动拼接为同一条连续彩虹，并通过 CSS Custom Highlight API 保留字符串内彩色 Emoji 原貌；关闭后字符串回退为绿→薄荷青渐变。可通过 `gradientAngle`、`gradientHueShift`、`gradientLightnessDelta`、`gradientNeutralChroma` 微调参数，修改后重新运行 **Dark 2026: 启用或更新 Synthwave 光晕** 生效。
+
 标签页底部的粉青渐变共用一组 300 毫秒 `ease` 过渡，比原先的 1 秒更快：选中时从左向右展开并淡入，取消选中时沿相反方向收回并淡出，左粉右青的配色固定。保留 Git 原版的 `ease` 缓动曲线；快速切换时从当前状态平滑反向。底部淡光同步过渡，顶部蓝线已移除。系统启用减少动态效果时立即切换。顶部边线在主题配色中也设为透明，基础主题无需 Loader 即可去除蓝线。
 
 光标变色和拖尾由独立的 UI Effects 插件提供。若只有代码光晕和标签页效果，请运行 **Customize Imports: 启用或更新界面特效** 并按提示重载；主题的光晕命令只登记主题资源。对应插件说明见 [UI Effects](../vscode-ui-effects/README.md)。
@@ -52,7 +54,11 @@ python scripts/build_theme.py
 python ../scripts/package_vsix.py .
 ```
 
-安装产物为 `dist/dark2026-one-dark-pro-1.2.26.vsix`。直接打包和安装不要求本机有 One Dark Pro 扩展；重新生成配色时才需要。
+安装产物为 `dist/dark2026-one-dark-pro-1.2.28.vsix`。直接打包和安装不要求本机有 One Dark Pro 扩展；重新生成配色时才需要。
+
+`1.2.28` 参考 Woodfish Theme 为代码与粘性滚动加入基于 OKLCH 的语法渐变引擎（`dark2026OneDarkPro.syntaxGradient`）以及字符串彩虹渐变色（`dark2026OneDarkPro.stringRainbow`）：支持 Monaco 拆分长 token 的连续渐变拼接、兼容本扩展的 C++ `ced-*` 补充着色并跳过外部背景装饰/幽灵提示、保留 Emoji 原色，切换主题或停用时自动清理。
+
+`1.2.27` 修复类模板内枚举在 cpptools 1.35.6 中引用配色回退为黄色和红色的问题（如 `StateFlag::eNone`）：声明高亮遗漏引用时借助转到定义与引用高亮补全枚举类型色，同时为类模板内缺少 `enumMember` 语义 token 的枚举成员补充同文件引用配色；继续排除其他命名空间同名类/变量，并在原生 `enum` 语言服务下自动退让。
 
 `1.2.26` 将命名空间由 `#7DA9C7` 提亮为雾蓝 `#9BBDE0`，保留命名空间光晕强度；补充模板签名中类型参数与值参数的区分。枚举类型名仍为柔玫粉 `#DCA3C9`，编辑区光标与行高亮配色不变。
 

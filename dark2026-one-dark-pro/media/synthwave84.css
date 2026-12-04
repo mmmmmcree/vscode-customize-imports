@@ -1,5 +1,6 @@
 /* The bundled script enables this class only while the color theme is selected. */
 .dark2026-synthwave {
+  --dark2026-gradient-angle: 45deg;
   --synthwave-neon-start: var(--vscode-dark2026OneDarkPro-neonStart, #9566ff);
   --synthwave-neon-middle: var(--vscode-dark2026OneDarkPro-neonMiddle, #478fff);
   --synthwave-neon-end: var(--vscode-dark2026OneDarkPro-neonEnd, #03edf9);
@@ -215,6 +216,34 @@
 .dark2026-synthwave .monaco-editor .view-line [class*="bracket-highlighting-"] {
   --synthwave-glow-strength: 0.08;
   text-shadow: 0 0 1px color-mix(in srgb, currentColor calc(8% * var(--synthwave-overall-intensity, 1)), transparent);
+}
+/* OKLCH syntax gradients derived per token, linked across split spans by script. */
+.dark2026-synthwave .monaco-editor :is(.view-lines, .sticky-widget) span[data-dark2026-gradient="true"] {
+  background-image: linear-gradient(
+    var(--dark2026-token-gradient-angle, var(--dark2026-gradient-angle, 45deg)),
+    var(--dark2026-token-gradient-stops)
+  ) !important;
+  background-clip: text !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  background-repeat: no-repeat !important;
+  background-size: var(--dark2026-gradient-size, 100% 100%) !important;
+  background-position: var(--dark2026-gradient-position, center) !important;
+  /* Extend paint box so italic glyphs and ligatures do not clip at span edges. */
+  padding-inline: 0.12em !important;
+  margin-inline: -0.12em !important;
+  padding-block: 0.08em !important;
+}
+.dark2026-synthwave .monaco-editor .view-line span[data-dark2026-rainbow-string="true"] {
+  text-shadow:
+    0 0 2px color-mix(in srgb, #dce8ff calc(55% * var(--synthwave-glow-strength)), transparent),
+    0 0 calc(2px + 5px * var(--synthwave-glow-strength))
+      color-mix(in srgb, #c6b8ff calc(35% * var(--synthwave-glow-strength)), transparent);
+}
+/* Preserve native colored emoji glyphs inside gradient-painted text runs. */
+::highlight(dark2026-gradient-emoji) {
+  color: currentColor;
+  -webkit-text-fill-color: currentColor;
 }
 /* Horizontal navigation uses several accents; editor content keeps its palette. */
 .dark2026-synthwave .pane-composite-part {

@@ -68,9 +68,9 @@ SCM 统计卡片 `.scm-lines-hover` 与原生图表卡片 `.history-item-hover` 
 
 枚举类型名和成员同时配置 C++ 专属 TextMate 与 `enum:cpp`／`enumMember:cpp` 语义规则。区分作用于声明后的类型名和枚举成员，`enum class`、普通 `class` 及模板参数中的 `class` 关键字都保留紫色。成员声明即使没有语言服务也有浅黄绿色；跨作用域的枚举类型与成员引用需要语言服务提供准确语义分类。
 
-cpptools 1.35.6 的实际 legend 没有独立 `enum` 类型，会把这类名字交给通用 `type` 配色，从而覆盖语法层的枚举类型色。`src/cpp-enums.js` 为显式枚举类型名添加同色前景装饰，并使用公开命令 `vscode.executeDocumentHighlights` 获取当前文件中属于同一符号的范围，确保 `DrainDirection` 与普通类 `DrainView` 分色。只采用语言服务返回且文字范围吻合的引用，不把其他命名空间的同名类一起改色，也不改变关键字和枚举成员。
+cpptools 1.35.6 的实际 legend 没有独立 `enum` 类型，会把这类名字交给通用 `type` 配色，从而覆盖语法层的枚举类型色；同时对类模板内声明的枚举（含无作用域 `enum`、有作用域 `enum class`、匿名 `enum` 及嵌套结构体中的枚举），声明处的 `vscode.executeDocumentHighlights` 只返回声明自身、遗漏引用，且所有枚举成员均不输出 `enumMember` 语义 token，导致 `StateFlag::eNone` 等使用位置回退为类型黄色与 TextMate 变量红色。`src/cpp-enums.js` 为显式枚举类型名与类模板内枚举成员添加对应前景装饰，先通过公开命令 `vscode.executeDocumentHighlights` 获取当前文件中属于同一符号的范围；当声明高亮只覆盖声明自身或类模板内仍存在未覆盖的同名标识符（如 `StateFlag::eNone`、`using enum` 引入的无限定成员）时，再通过 `vscode.executeDefinitionProvider` 确认其定义指向当前文件的对应枚举声明并用引用高亮批量收敛，确保 `DrainDirection`、`StateFlag` 及成员引用准确着色，同时不把其他命名空间的同名类或变量一起改色，也不改变关键字。
 
-枚举类型补充层默认启用，可通过 `dark2026OneDarkPro.cppEnumTypeHighlighting` 关闭。语言服务提供原生 `enum` 分类时不添加装饰，也不请求符号高亮；不注册替代语义提供器，不额外请求整份语义 token。声明、前向声明和 `using enum` 等入口立即上色，引用确认后合并更新；每个文件最多处理 32 个入口，符号高亮请求串行。编辑时跟踪范围，异步查询或暂时空结果不先清空旧色，相同范围不重复绘制。当前文件没有显式枚举入口时，其跨文件引用继续采用原生配色；不扫描项目建立全局名字表。
+枚举类型补充层默认启用，可通过 `dark2026OneDarkPro.cppEnumTypeHighlighting` 关闭。语言服务提供原生 `enum` 分类时不添加任何类型或成员装饰，也不请求符号高亮或定义；不注册替代语义提供器，不额外请求整份语义 token。声明、前向声明、`using enum` 及类模板枚举成员声明立即上色，引用确认后合并更新；每个文件最多处理 32 个枚举类型入口与 128 个类模板枚举成员入口，单个入口最多执行 16 次定义确认，所有语言请求串行。编辑时跟踪范围，异步查询或暂时空结果不先清空旧色（并在未完全确认时按退避最多重试 3 次），相同范围不重复绘制。当前文件没有显式枚举入口时，其跨文件引用继续采用原生配色；不扫描项目建立全局名字表。
 
 `constexpr` 曾与宏同色，是本主题显式复用了橙色 `#D19A66`，并不表示语言服务把它归为宏。现在移除额外覆盖，沿用 One Dark Pro 的紫色关键字规则，宏继续使用橙色；不改变其声明的变量或函数名称配色。
 
@@ -124,6 +124,14 @@ python scripts/install.py --plugin dark2026-one-dark-pro
 
 用 `dark2026OneDarkPro.glowIntensity`（默认 1，范围 0–2）调整代码光晕总强度，用 `dark2026OneDarkPro.frequencyAware`（默认 true）开关频次调整。修改后运行启用或更新光晕命令；关闭频次调整后仍保留各组不同的基础强度。颜色始终来自 `currentColor`，没有恢复独立手工泛光色板。
 
+语法渐变参考 Woodfish Theme 的渲染引擎实现（`media/syntax-gradient.js`），与 Synthwave 光晕共用同一加载入口，仅在选中本主题时激活，切换主题或停用时完整清除标记和行内样式变量：
+
+- **OKLCH 语法渐变**（`dark2026OneDarkPro.syntaxGradient`，默认 `true`）：彩色语法 token 从自身颜色出发，沿 OKLCH 色环顺向旋转 `gradientHueShift`（默认 `32°`），向终点色相的 sRGB 最高彩度明度偏移（受 `gradientLightnessDelta` 默认 `0.12` 约束）并提升鲜艳度，同时自动校核在 `#121314` 背景上的 WCAG 对比度不低于原色（上限 4.5:1）；其中变量红 `#E06C75` 特调为珊瑚红→深绯红（`#e06c75 → #d93548`），避免顺向色环偏移导致偏橘。默认中性前景（`#ABB2BF`）在 `gradientNeutralChroma > 0`（默认 `0.075`）时呈现柔和淡彩虹，设为 `0` 时保持纯色；标点与暗色注释仅作轻微偏移。斜体字形与连字通过 `padding-inline: 0.12em` + 负外边距防止 `background-clip: text` 边缘裁切。
+- **字符串彩虹渐变**（`dark2026OneDarkPro.stringRainbow`，默认 `true`）：针对字符串语义组（`#98C379`）应用柔和明度（OKLCH `L = 0.68–0.74`、对比度 `6.1–8.5:1`）的 9 色 135° 彩虹渐变，并保持半透明淡化字符串的透明度、用柔和中性冷光替代原绿色光晕以避免与粉/蓝字符冲突。由于渲染层按 token 颜色而非 TextMate scope 分组，共享 `#98C379` 的 Markdown 行内代码和 diff 新增行也会沿用此效果；JSON 键名（`#E06C75`）与正则（`#56B6C2`）保持原分色。
+- **连续拼接与兼容性**：Monaco 会按空格或每 50 字符拆分长 token（在长字符串和 Markdown 段落中尤为常见）；引擎按行测量相邻同色同类 span 并设置统一的 `background-size` / `background-position`，使其呈现一整条无断点的渐变，换行处自动断开。借助 `::highlight(dark2026-gradient-emoji)` 保留字符串内彩色 Emoji 的原生彩色字形；仅接受本扩展的纯前景色 C++ `ced-*` 装饰（concept、枚举类型、枚举成员、模板值参数），自动跳过幽灵提示和带背景色的外部插件装饰。
+
+可调参数包括 `dark2026OneDarkPro.syntaxGradient`、`dark2026OneDarkPro.stringRainbow`、`dark2026OneDarkPro.gradientAngle`（默认 `45`）、`dark2026OneDarkPro.gradientHueShift`（默认 `32`）、`dark2026OneDarkPro.gradientLightnessDelta`（默认 `0.12`）和 `dark2026OneDarkPro.gradientNeutralChroma`（默认 `0.075`）；修改后运行 **Dark 2026: 启用或更新 Synthwave 光晕** 生效。
+
 标签页、活动栏和灯泡保留霓虹装饰。标签页底部的 4px 粉青渐变共用 `transition: opacity 300ms ease, clip-path 300ms ease`：选中时透明度从 0 到 1、右侧裁剪从 100% 到 0，从左向右展开并淡入；取消选中时两项属性同时返回原值，从右向左收回并淡出。两种状态只定义端点，不覆盖共同的过渡规则。左粉右青的配色固定，底部淡光以相同的 300 毫秒时长同步过渡。快速切换时浏览器从当前插值平滑反向，避免重新从端点播放。系统启用减少动态效果时立即切换；无须持续执行动画脚本。
 
 同样的 4px、300 毫秒动画覆盖原生面板标签、侧栏横向导航、设置页标签及扩展详情页导航。面板使用紫蓝青，侧栏使用薄荷青蓝，设置页使用琥珀珊瑚紫，扩展页使用蓝紫粉；各区域保留统一的柔和底光。底部导航保留原生顶部指示位置。指示器装饰层不接收鼠标事件，标签尺寸、徽标和拖放提示保持原生行为；键盘焦点使用独立标记，系统或 VS Code 的减少动画设置下立即切换。此更新只调整导航选中指示，不改编辑区的光标、选区、当前行、语法和行号配色。
@@ -143,7 +151,7 @@ python scripts/build_theme.py
 python ../scripts/package_vsix.py .
 ```
 
-第一个步骤需要本机已安装 Dark 2026 和 One Dark Pro，并自动合并 `theme-overrides.json` 与 `languages/*.json` 的界面颜色、TextMate 和语义定制；语言规则按文件名排序加载。第二个步骤使用仓库共用的 Python VSIX 打包器，将 `package.json.files` 白名单中的主题、语法补充、脚本、样式和图标连同文档、许可证及共用更新模块打包，生成 `dist/dark2026-one-dark-pro-1.2.26.vsix`。它不需要重新读取源主题，也不需要 pip 包、npm 依赖或 vsce。
+第一个步骤需要本机已安装 Dark 2026 和 One Dark Pro，并自动合并 `theme-overrides.json` 与 `languages/*.json` 的界面颜色、TextMate 和语义定制；语言规则按文件名排序加载。第二个步骤使用仓库共用的 Python VSIX 打包器，将 `package.json.files` 白名单中的主题、语法补充、脚本、样式和图标连同文档、许可证及共用更新模块打包，生成 `dist/dark2026-one-dark-pro-1.2.28.vsix`。它不需要重新读取源主题，也不需要 pip 包、npm 依赖或 vsce。
 
 自动检测使用 PATH 中的 `code` 和用户目录的 `.vscode/extensions`。自定义位置可在本插件目录指定：
 

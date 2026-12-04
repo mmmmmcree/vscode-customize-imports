@@ -2,9 +2,20 @@
 (() => {
   'use strict';
   const options = window.dark2026SynthwaveOptions || {};
+  const gradientLib = window.__dark2026SyntaxGradient || null;
+  delete window.__dark2026SyntaxGradient;
   window.dark2026Synthwave?.dispose();
-  const intensity = Number.isFinite(options.intensity) ? Math.max(0, Math.min(2, options.intensity)) : 1;
+  const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
+  const intensity = Number.isFinite(options.intensity) ? clamp(options.intensity, 0, 2) : 1;
   const frequencyAware = options.frequencyAware !== false;
+  const syntaxGradient = options.syntaxGradient !== false && Boolean(gradientLib);
+  const stringRainbow = options.stringRainbow !== false;
+  const gradientAngle = Number.isFinite(options.gradientAngle) ? clamp(options.gradientAngle, 0, 360) : 45;
+  const gradientHueShift = Number.isFinite(options.gradientHueShift) ? clamp(options.gradientHueShift, 0, 180) : 32;
+  const gradientLightnessDelta = Number.isFinite(options.gradientLightnessDelta)
+    ? clamp(options.gradientLightnessDelta, 0, 0.5) : 0.12;
+  const gradientNeutralChroma = Number.isFinite(options.gradientNeutralChroma)
+    ? clamp(options.gradientNeutralChroma, 0, 0.4) : 0.075;
   const profiles = {
     text: 0.10, comment: 0.04, variable: 0.18, string: 0.24, literal: 0.34,
     keyword: 0.40, namespace: 0.52, function: 0.52, enum: 0.72, concept: 0.78, type: 0.85, diagnostic: 0.55,
@@ -20,6 +31,8 @@
     '#dca3c9': 'type', '#b9cc86': 'enum',
     '#f44747': 'diagnostic', '#be5046': 'diagnostic',
   };
+  // Pure foreground colors used by this extension's own C++ supplementary decorations.
+  const cppDecorationColors = new Set(['#7ec8b5', '#dca3c9', '#b9cc86', '#e06c75']);
   const colorContext = document.createElement('canvas').getContext('2d');
   const style = document.createElement('style');
   style.id = 'dark2026-synthwave';
@@ -29,11 +42,21 @@
   let timer = null;
   let rebuild = true;
   let classRoles = new Map();
+  let classColors = new Map();
+  let safeCedClasses = new Set();
+  let gradientStarted = false;
   let lastCounts = {};
   let strengths = {};
   let workbenchSeen = Boolean(document.querySelector('.monaco-workbench'));
   let statusbar = null;
-  const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
+  const gradientEngine = syntaxGradient
+    ? gradientLib.createGradientEngine({
+        hueShift: gradientHueShift,
+        lightnessDelta: gradientLightnessDelta,
+        neutralChroma: gradientNeutralChroma,
+        stringRainbow,
+      })
+    : null;
 
   function sameColor(first, second) {
     if (!first || !second) return false;
@@ -62,15 +85,39 @@
     statusbar.classList.toggle('dark2026-synthwave-debugging', debugging);
   }
 
+  function hasOpaqueBackground(ruleStyle) {
+    if (!ruleStyle) return false;
+    const bgColor = (ruleStyle.backgroundColor || '').trim().toLowerCase();
+    if (bgColor && !['transparent', 'rgba(0, 0, 0, 0)', 'initial', 'inherit', 'unset'].includes(bgColor)) {
+      return true;
+    }
+    const bgImage = (ruleStyle.backgroundImage || '').trim().toLowerCase();
+    return Boolean(bgImage && !['none', 'initial', 'inherit', 'unset'].includes(bgImage));
+  }
+
   function scanColors() {
-    const result = new Map();
+    const nextRoles = new Map();
+    const nextColors = new Map();
+    const cedWithBackground = new Set();
     function visit(rules) {
       for (const rule of rules) {
-        if (rule.selectorText && rule.style?.color) {
-          colorContext.fillStyle = '#000000';
-          colorContext.fillStyle = rule.style.color;
-          const role = roles[colorContext.fillStyle.toLowerCase()] || 'text';
-          for (const match of rule.selectorText.matchAll(/\.(?:mtk\d+|ced-[\w-]+)\b/g)) result.set(match[0].slice(1), role);
+        if (rule.selectorText) {
+          if (hasOpaqueBackground(rule.style)) {
+            for (const match of rule.selectorText.matchAll(/\.ced-[\w-]+\b/g)) {
+              cedWithBackground.add(match[0].slice(1));
+            }
+          }
+          if (rule.style?.color) {
+            colorContext.fillStyle = '#000000';
+            colorContext.fillStyle = rule.style.color;
+            const normalized = colorContext.fillStyle.toLowerCase();
+            const role = roles[normalized] || 'text';
+            for (const match of rule.selectorText.matchAll(/\.(?:mtk\d+|ced-[\w-]+)\b/g)) {
+              const name = match[0].slice(1);
+              nextRoles.set(name, role);
+              nextColors.set(name, normalized);
+            }
+          }
         }
         if (rule.cssRules) visit(rule.cssRules);
       }
@@ -81,7 +128,13 @@
       if (sheet.ownerNode === style || sheet.href) continue;
       try { visit(sheet.cssRules); } catch { /* Ignore inaccessible external sheets. */ }
     }
-    return result;
+    const nextSafeCed = new Set();
+    for (const [name, color] of nextColors) {
+      if (name.startsWith('ced-') && !cedWithBackground.has(name) && cppDecorationColors.has(color)) {
+        nextSafeCed.add(name);
+      }
+    }
+    return { classRoles: nextRoles, classColors: nextColors, safeCedClasses: nextSafeCed };
   }
 
   function countRoles() {
@@ -109,8 +162,18 @@
     active = marker === '#fc28a8' || marker === '#fc28a8ff';
     workbench.classList.toggle('dark2026-synthwave', active);
     updateStatusbar(workbench, colors);
-    if (!active) return;
-    if (rebuild) { classRoles = scanColors(); rebuild = false; }
+    if (!active) {
+      if (gradientStarted) {
+        gradientStarted = false;
+        gradientEngine?.stop();
+      }
+      return;
+    }
+    const rebuilt = rebuild;
+    if (rebuild) {
+      ({ classRoles, classColors, safeCedClasses } = scanColors());
+      rebuild = false;
+    }
     lastCounts = frequencyAware ? countRoles() : {};
     const total = Object.values(lastCounts).reduce((sum, value) => sum + value, 0);
     strengths = {};
@@ -124,8 +187,14 @@
     const ordered = [...classRoles].sort(([a], [b]) => Number(a.startsWith('ced-')) - Number(b.startsWith('ced-')));
     const rules = ordered.map(([name, role]) =>
       `.dark2026-synthwave .monaco-editor .view-line .${name}{--synthwave-glow-strength:${strengths[role]};}`);
-    const css = (options.css || '') + `\n.dark2026-synthwave{--synthwave-overall-intensity:${intensity};}\n` + rules.join('\n');
+    const css = (options.css || '')
+      + `\n.dark2026-synthwave{--synthwave-overall-intensity:${intensity};--dark2026-gradient-angle:${gradientAngle}deg;}\n`
+      + rules.join('\n');
     if (style.textContent !== css) style.textContent = css;
+    if (gradientEngine && (rebuilt || !gradientStarted)) {
+      gradientStarted = true;
+      gradientEngine.start({ classColors, safeCedClasses });
+    }
   }
 
   function schedule(delay = 250, colorsChanged = false) {
@@ -155,10 +224,20 @@
     childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'],
   });
   const api = {
-    getStats: () => ({ active, debugging: Boolean(statusbar?.classList.contains('dark2026-synthwave-debugging')),
-      counts: { ...lastCounts }, strengths: { ...strengths }, classes: classRoles.size }),
+    getStats: () => ({
+      active,
+      debugging: Boolean(statusbar?.classList.contains('dark2026-synthwave-debugging')),
+      counts: { ...lastCounts },
+      strengths: { ...strengths },
+      classes: classRoles.size,
+      syntaxGradient,
+      stringRainbow,
+      gradient: gradientEngine?.getStats() || null,
+    }),
     dispose() {
       disposed = true;
+      gradientStarted = false;
+      gradientEngine?.dispose();
       themeObserver.disconnect(); editorObserver.disconnect(); statusbarObserver.disconnect();
       if (timer !== null) clearTimeout(timer);
       document.querySelector('.monaco-workbench')?.classList.remove('dark2026-synthwave');

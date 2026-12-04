@@ -3,11 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
-const { enumTypeSeeds, registerEnumTypeHighlighting } = require('../src/cpp-enums');
-const enumColor = require('../themes/dark2026-one-dark-pro-color-theme.json').semanticTokenColors['enum:cpp'].foreground;
+const { analyzeEnums, enumTypeSeeds, registerEnumTypeHighlighting } = require('../src/cpp-enums');
+const themeSemantics = require('../themes/dark2026-one-dark-pro-color-theme.json').semanticTokenColors;
+const enumColor = themeSemantics['enum:cpp'].foreground;
+const enumMemberColor = themeSemantics['enumMember:cpp'].foreground;
 
 class Range { constructor(start, end) { this.start = start; this.end = end; } }
-function host(source, provider) {
+function host(source, provider, definitionProvider) {
   const document = {
     uri: { toString: () => 'file:///drain.h' }, languageId: 'cpp', version: 1,
     getText(range) { return range ? source.slice(this.offsetAt(range.start), this.offsetAt(range.end)) : source; },
@@ -16,15 +18,30 @@ function host(source, provider) {
     edit(offset, length, text) { source = source.slice(0, offset) + text + source.slice(offset + length); this.version++; return { document: this, contentChanges: [{ rangeOffset: offset, rangeLength: length, text }] }; },
     ranges(word) { return [...source.matchAll(new RegExp(`\\b${word}\\b`, 'g'))].map(match => new Range(this.positionAt(match.index), this.positionAt(match.index + word.length))); },
   };
-  const listeners = new Map(), calls = [], history = [];
+  const listeners = new Map(), calls = [], definitionCalls = [], history = [], memberHistory = [];
   const on = name => callback => { listeners.set(name, callback); return { dispose() { listeners.delete(name); } }; };
   const values = { colorTheme: 'Dark 2026 + One Dark Pro', cppEnumTypeHighlighting: true, nativeEnums: false };
-  let disposed = false;
-  const editor = { document, decorations: [], setDecorations(type, ranges) { this.decorations = ranges; history.push(ranges.map(range => document.getText(range))); } };
+  const disposedTypes = [];
+  const editor = {
+    document, decorations: [], memberDecorations: [],
+    setDecorations(type, ranges) {
+      if (type.color === enumMemberColor) {
+        this.memberDecorations = ranges;
+        memberHistory.push(ranges.map(range => document.getText(range)));
+      } else {
+        this.decorations = ranges;
+        history.push(ranges.map(range => document.getText(range)));
+      }
+    },
+  };
   const vscode = {
     Range, DecorationRangeBehavior: { ClosedClosed: 1 },
     window: { visibleTextEditors: [editor],
-      createTextEditorDecorationType(options) { assert.equal(options.color, enumColor); assert.equal(options.rangeBehavior, 1); return { dispose() { disposed = true; } }; },
+      createTextEditorDecorationType(options) {
+        assert.ok([enumColor, enumMemberColor].includes(options.color));
+        assert.equal(options.rangeBehavior, 1);
+        return { color: options.color, dispose() { disposedTypes.push(options.color); } };
+      },
       onDidChangeVisibleTextEditors: on('editors'), onDidChangeTextEditorVisibleRanges: on('scroll'), onDidChangeActiveTextEditor: on('active') },
     workspace: { getConfiguration: () => ({ get: (key, fallback) => values[key] ?? fallback }),
       onDidChangeTextDocument: on('text'), onDidCloseTextDocument: on('close'), onDidChangeConfiguration: on('config') },
@@ -32,16 +49,23 @@ function host(source, provider) {
     languages: { onDidChangeDiagnostics: on('diagnostics'), registerDocumentSemanticTokensProvider() { assert.fail('Must not replace cpptools'); } },
     commands: { async executeCommand(command, uri, position) {
       if (command === 'vscode.provideDocumentSemanticTokensLegend') return { tokenTypes: values.nativeEnums ? ['type', 'enum'] : ['type', 'enumMember'] };
+      if (command === 'vscode.executeDefinitionProvider') {
+        definitionCalls.push(position);
+        return definitionProvider ? definitionProvider(document, position) : [];
+      }
       assert.equal(command, 'vscode.executeDocumentHighlights', 'Use symbol highlights without requesting the native semantic token stream');
       calls.push(position);
       return provider ? provider(document, position) : document.ranges('DrainDirection').map(range => ({ range }));
     } },
   };
   const marked = () => editor.decorations.map(range => document.getText(range));
-  // Model cpptools' generic type color first, then VS Code's decoration foreground.
+  const markedMembers = () => editor.memberDecorations.map(range => document.getText(range));
+  // Model cpptools' generic type color and TextMate red fallback first, then VS Code's decoration foreground.
   const typeColor = range => editor.decorations.some(mark => document.offsetAt(mark.start) === document.offsetAt(range.start)) ? enumColor : '#e5c07b';
-  return { vscode, document, editor, values, calls, history, listeners, marked, typeColor, disposed: () => disposed,
-    emit: (name, event) => listeners.get(name)?.(event) };
+  const memberColor = range => editor.memberDecorations.some(mark => document.offsetAt(mark.start) === document.offsetAt(range.start)) ? enumMemberColor : '#e06c75';
+  return { vscode, document, editor, values, calls, definitionCalls, history, memberHistory, listeners,
+    marked, markedMembers, typeColor, memberColor, disposed: () => disposedTypes.includes(enumColor),
+    disposedTypes: () => [...disposedTypes], emit: (name, event) => listeners.get(name)?.(event) };
 }
 async function until(predicate) {
   const deadline = Date.now() + 3000;
@@ -185,4 +209,248 @@ test('overlapping edits keep document-highlight requests serial and discard stal
   await delay(300); assert.equal(state.calls.length, 1);
   release(); await until(() => state.marked().length === 5);
   assert.equal(maximum, 1); assert.equal(state.calls.length, 2);
+});
+
+
+test('analyzeEnums extracts template-class enum members while skipping concrete classes, full specializations and elaborated types', () => {
+  const source = `enum GlobalFlag : std::uint8_t { gNone = 0 };
+class Concrete { enum CFlag : std::uint8_t { cNone = 0 }; };
+template <typename T> void tfunc() requires requires(T t) { t.x(); } { enum LFlag { lNone = 0 }; }
+class ConcreteAfterRequires { enum AfterFlag { afterNone = 0 }; };
+template <> class Spec<int> { enum SFlag { sNone = 0 }; };
+template <typename T>
+  requires requires(T t) { { t.run() } noexcept; }
+class EXPORT Runtime : public Base<T*> {
+  enum StateFlag : std::uint8_t {
+    eNone = 0,
+    eWorkersStarted = 1u << 0,
+    eRuntimeStopped [[deprecated("a, b")]] = 1u << 1,
+    eComplex = Trait<A, B, C>::value + foo(1, 2) + S{1, 2}.x,
+    eCmp = kOne < kTwo,
+    eCmp2 = kThree > kFour,
+  };
+  enum : std::uint8_t { aNone = 0, aSet = 1 };
+  struct Inner { enum InnerFlag { iNone = 0 }; };
+  void helper(enum StateFlag param) { int notMember = 0; }
+};
+class OuterConcrete {
+  template <typename T>
+  struct NestedTmpl { enum NestedFlag : int { nNone = 0 }; };
+};`;
+  const parsed = analyzeEnums(source);
+  assert.deepEqual(
+    parsed.typeSeeds.map(seed => [seed.text, seed.inTemplateClass]),
+    [
+      ['GlobalFlag', false], ['CFlag', false], ['LFlag', false], ['AfterFlag', false], ['SFlag', false],
+      ['StateFlag', true], ['InnerFlag', true], ['StateFlag', true], ['NestedFlag', true],
+    ],
+  );
+  assert.deepEqual(
+    parsed.memberSeeds.map(seed => seed.text),
+    ['eNone', 'eWorkersStarted', 'eRuntimeStopped', 'eComplex', 'eCmp', 'eCmp2', 'aNone', 'aSet', 'iNone', 'nNone'],
+  );
+});
+
+test('template-class StateFlag::eNone recovers both enum type and enum member colors despite cpptools quirks', async t => {
+  const source = `template <typename Scheduler>
+class Runtime {
+    enum StateFlag : std::uint8_t
+    {
+        eNone = 0,
+        eWorkersStarted = 1u << 0,
+        eRuntimeStopped = 1u << 1,
+    };
+    std::uint8_t m_flags = StateFlag::eNone;
+    void stop() { m_flags |= StateFlag::eWorkersStarted; m_flags |= eRuntimeStopped; }
+};`;
+  const state = host(
+    source,
+    (document, position) => {
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      const all = document.ranges(word);
+      // Reproduce cpptools 1.35.6: declaration highlight of a template-class enum type
+      // returns only the declaration, while a usage highlight returns all usages.
+      if (word === 'StateFlag') {
+        const isDecl = document.offsetAt(all[0].start) === offset;
+        return (isDecl ? [all[0]] : all.slice(1)).map(range => ({ range }));
+      }
+      return all.map(range => ({ range }));
+    },
+    (document, position) => {
+      const word = document.getText().slice(document.offsetAt(position)).match(/^\w+/)[0];
+      const first = document.ranges(word)[0];
+      return first ? [{ targetUri: document.uri, targetSelectionRange: first }] : [];
+    },
+  );
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  t.after(() => subscription.dispose());
+  await until(() => state.marked().length === 3 && state.markedMembers().length === 6);
+  assert.ok(state.document.ranges('StateFlag').every(range => state.typeColor(range) === enumColor));
+  assert.ok(state.document.ranges('eNone').every(range => state.memberColor(range) === enumMemberColor));
+  assert.ok(state.document.ranges('eWorkersStarted').every(range => state.memberColor(range) === enumMemberColor));
+  assert.ok(state.document.ranges('eRuntimeStopped').every(range => state.memberColor(range) === enumMemberColor));
+  assert.equal(state.definitionCalls.length, 1, 'One Go to Definition plus usage highlight covers all remaining StateFlag uses');
+});
+
+test('template-class using-enum enumerators fall back to Go to Definition when highlights miss uses', async t => {
+  const source = `template <typename T>
+class ConstrainedRuntime {
+    enum class Mode : std::uint8_t { mIdle = 0, mBusy = 1 };
+    using enum Mode;
+    Mode m_mode = mIdle;
+    Mode m_mode2 = Mode::mBusy;
+    void reset() { m_mode = Mode::mIdle; }
+};`;
+  const state = host(
+    source,
+    (document, position) => {
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      const all = document.ranges(word);
+      if (word === 'Mode') {
+        const isDecl = document.offsetAt(all[0].start) === offset;
+        return (isDecl ? [all[0]] : all.slice(1)).map(range => ({ range }));
+      }
+      if (word === 'mIdle') {
+        // cpptools highlights declaration + qualified Mode::mIdle but omits unqualified using-enum mIdle.
+        const isUnqualified = document.offsetAt(all[1].start) === offset;
+        return isUnqualified ? [] : [all[0], all[2]].map(range => ({ range }));
+      }
+      return all.map(range => ({ range }));
+    },
+    (document, position) => {
+      const word = document.getText().slice(document.offsetAt(position)).match(/^\w+/)[0];
+      return [{ uri: document.uri, range: document.ranges(word)[0] }];
+    },
+  );
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  t.after(() => subscription.dispose());
+  await until(() => state.marked().length === 6 && state.markedMembers().length === 5);
+  assert.ok(state.document.ranges('Mode').every(range => state.typeColor(range) === enumColor));
+  assert.ok(state.document.ranges('mIdle').every(range => state.memberColor(range) === enumMemberColor));
+  assert.ok(state.document.ranges('mBusy').every(range => state.memberColor(range) === enumMemberColor));
+});
+
+test('template fallback excludes identically named classes and variables in other namespaces', async t => {
+  const source = `template <typename T>
+class Runtime {
+    enum StateFlag : std::uint8_t { eNone = 0 };
+    std::uint8_t m_flags = StateFlag::eNone;
+};
+namespace other {
+    class StateFlag {};
+    StateFlag flag;
+    int eNone = 1;
+    int copy = eNone;
+}`;
+  const state = host(
+    source,
+    (document, position) => {
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      const all = document.ranges(word);
+      if (word === 'StateFlag') {
+        if (offset === document.offsetAt(all[0].start)) return [{ range: all[0] }];
+        if (offset === document.offsetAt(all[1].start)) return [{ range: all[1] }];
+        return all.slice(2).map(range => ({ range }));
+      }
+      if (word === 'eNone') {
+        return offset <= document.offsetAt(all[1].start)
+          ? all.slice(0, 2).map(range => ({ range }))
+          : all.slice(2).map(range => ({ range }));
+      }
+      return [];
+    },
+    (document, position) => {
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      const all = document.ranges(word);
+      const target = offset <= document.offsetAt(all[1].start) ? all[0] : all[2];
+      return [{ uri: document.uri, range: target }];
+    },
+  );
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  t.after(() => subscription.dispose());
+  await until(() => state.marked().length === 2 && state.markedMembers().length === 2);
+  const flagRanges = state.document.ranges('StateFlag');
+  assert.ok(flagRanges.slice(0, 2).every(range => state.typeColor(range) === enumColor));
+  assert.ok(flagRanges.slice(2).every(range => state.typeColor(range) === '#e5c07b'));
+  const memberRanges = state.document.ranges('eNone');
+  assert.ok(memberRanges.slice(0, 2).every(range => state.memberColor(range) === enumMemberColor));
+  assert.ok(memberRanges.slice(2).every(range => state.memberColor(range) === '#e06c75'));
+});
+
+test('same-named enums in separate template classes keep independent ownership and survive transient misses', async t => {
+  const source = `template <typename T>
+class First {
+    enum StateFlag : std::uint8_t { eNone = 0 };
+    std::uint8_t a = StateFlag::eNone;
+};
+template <typename T>
+class Second {
+    enum StateFlag : std::uint8_t { eNone = 0 };
+    std::uint8_t b = StateFlag::eNone;
+};`;
+  let indexingReady = true;
+  const state = host(
+    source,
+    (document, position) => {
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      const all = document.ranges(word);
+      if (word === 'StateFlag') {
+        const hit = all.find(range => document.offsetAt(range.start) === offset);
+        return hit ? [{ range: hit }] : [];
+      }
+      const split = document.getText().indexOf('class Second');
+      const group = all.filter(range => (document.offsetAt(range.start) < split) === (offset < split));
+      return group.map(range => ({ range }));
+    },
+    (document, position) => {
+      if (!indexingReady) return [];
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      const split = document.getText().indexOf('class Second');
+      const all = document.ranges(word).filter(range => (document.offsetAt(range.start) < split) === (offset < split));
+      return all.length ? [{ uri: document.uri, range: all[0] }] : [];
+    },
+  );
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  t.after(() => subscription.dispose());
+  await until(() => state.marked().length === 4 && state.markedMembers().length === 4);
+
+  // Transient empty definition responses keep existing confirmed template references.
+  indexingReady = false;
+  const before = state.history.length;
+  state.emit('text', state.document.edit(0, 0, '// header\n'));
+  await delay(350);
+  assert.equal(state.marked().length, 4);
+  assert.equal(state.markedMembers().length, 4);
+  assert.ok(state.history.slice(before).every(words => words.length === 4));
+
+  // Changing Second's enum declaration to class removes only Second's type and member marks immediately.
+  indexingReady = true;
+  const secondEnum = state.document.getText().lastIndexOf('enum StateFlag');
+  state.emit('text', state.document.edit(secondEnum, 'enum'.length, 'class'));
+  assert.equal(state.marked().length, 2);
+  assert.equal(state.markedMembers().length, 2);
+});
+
+test('native enum providers bypass both type and template-member fallbacks and disposal cleans up both decorations', async () => {
+  const source = `template <typename T>
+class Runtime {
+    enum StateFlag : std::uint8_t { eNone = 0 };
+    std::uint8_t m_flags = StateFlag::eNone;
+};`;
+  const state = host(source);
+  state.values.nativeEnums = true;
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  await delay(30);
+  assert.deepEqual(state.marked(), []);
+  assert.deepEqual(state.markedMembers(), []);
+  assert.equal(state.calls.length, 0);
+  assert.equal(state.definitionCalls.length, 0);
+  subscription.dispose();
+  assert.deepEqual(state.disposedTypes().sort(), [enumMemberColor, enumColor].sort());
 });

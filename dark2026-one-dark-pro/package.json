@@ -2,7 +2,7 @@
   "name": "dark2026-one-dark-pro",
   "displayName": "Dark 2026 + One Dark Pro",
   "description": "Dark 2026 UI with One Dark Pro syntax and semantic highlighting.",
-  "version": "1.2.26",
+  "version": "1.2.28",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -27,7 +27,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "build": "python scripts/build_theme.py",
-    "check": "node --check src/extension.js && node --check src/cpp-concepts.js && node --check src/cpp-enums.js && node --check media/synthwave84.js",
+    "check": "node --check src/extension.js && node --check src/cpp-concepts.js && node --check src/cpp-enums.js && node --check media/syntax-gradient.js && node --check media/synthwave84.js",
     "package": "python ../scripts/package_vsix.py ."
   },
   "contributes": {
@@ -47,7 +47,7 @@
         },
         "dark2026OneDarkPro.cppEnumTypeHighlighting": {
           "type": "boolean", "default": true,
-          "description": "语言服务只提供通用 type 分类时，为枚举类型名及其同文件引用补充配色，保留普通类名与关键字原色。提供原生 enum 分类时自动使用原生语义高亮。"
+          "description": "语言服务只提供通用 type 分类或省略类模板内枚举成员语义 token 时，为枚举类型名、类模板枚举成员及其同文件引用补充配色，保留普通类名与关键字原色。提供原生 enum 分类时自动使用原生语义高亮。"
         },
         "dark2026OneDarkPro.cppTemplateParameterHighlighting": {
           "type": "boolean", "default": true,
@@ -60,6 +60,30 @@
         "dark2026OneDarkPro.frequencyAware": {
           "type": "boolean", "default": true,
           "description": "按当前可见代码中各配色语义组的出现频次调整光晕，越常见越弱。"
+        },
+        "dark2026OneDarkPro.syntaxGradient": {
+          "type": "boolean", "default": true,
+          "description": "参考 Woodfish 风格为代码语法 token 启用 OKLCH 渐变着色，并将 Monaco 拆分的长 token 拼接为连续渐变。修改后运行启用或更新 Synthwave 光晕命令。"
+        },
+        "dark2026OneDarkPro.stringRainbow": {
+          "type": "boolean", "default": true,
+          "description": "为字符串（#98C379 语义组）启用高可读性彩虹渐变色，关闭时按普通语法颜色使用绿到薄荷青渐变。需要启用语法渐变，修改后运行启用或更新 Synthwave 光晕命令。"
+        },
+        "dark2026OneDarkPro.gradientAngle": {
+          "type": "number", "default": 45, "minimum": 0, "maximum": 360,
+          "description": "语法 token 渐变方向（度），45 为左下到右上。修改后运行启用或更新 Synthwave 光晕命令。"
+        },
+        "dark2026OneDarkPro.gradientHueShift": {
+          "type": "number", "default": 32, "minimum": 0, "maximum": 180,
+          "description": "语法渐变终点相对起点沿 OKLCH 色环旋转的角度（度）。修改后运行启用或更新 Synthwave 光晕命令。"
+        },
+        "dark2026OneDarkPro.gradientLightnessDelta": {
+          "type": "number", "default": 0.12, "minimum": 0, "maximum": 0.5,
+          "description": "语法渐变终点的最大 OKLCH 亮度变化。修改后运行启用或更新 Synthwave 光晕命令。"
+        },
+        "dark2026OneDarkPro.gradientNeutralChroma": {
+          "type": "number", "default": 0.075, "minimum": 0, "maximum": 0.4,
+          "description": "默认中性文字（如前景灰白、标点与注释）渐变所使用的 OKLCH 彩度，设为 0 可关闭默认文字的淡彩虹。修改后运行启用或更新 Synthwave 光晕命令。"
         }
       }
     },

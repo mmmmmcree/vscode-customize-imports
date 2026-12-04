@@ -16,19 +16,36 @@ function isManagedImport(value, current) {
 
 async function source(context) {
   const read = (name, encoding = 'utf8') => fs.readFile(vscode.Uri.joinPath(context.extensionUri, 'media', name).fsPath, encoding);
-  const [styles, script, icon] = await Promise.all([read('synthwave84.css'), read('synthwave84.js'), read('vscode-neon.png', null)]);
+  const [styles, gradientScript, script, icon] = await Promise.all([
+    read('synthwave84.css'),
+    read('syntax-gradient.js'),
+    read('synthwave84.js'),
+    read('vscode-neon.png', null),
+  ]);
   const css = '.dark2026-synthwave { --synthwave-app-icon: url("data:image/png;base64,'
     + icon.toString('base64') + '"); }\n' + styles;
   const config = vscode.workspace.getConfiguration('dark2026OneDarkPro');
-  const options = { css, intensity: config.get('glowIntensity', 1), frequencyAware: config.get('frequencyAware', true) };
+  const options = {
+    css,
+    intensity: config.get('glowIntensity', 1),
+    frequencyAware: config.get('frequencyAware', true),
+    syntaxGradient: config.get('syntaxGradient', true),
+    stringRainbow: config.get('stringRainbow', true),
+    gradientAngle: config.get('gradientAngle', 45),
+    gradientHueShift: config.get('gradientHueShift', 32),
+    gradientLightnessDelta: config.get('gradientLightnessDelta', 0.12),
+    gradientNeutralChroma: config.get('gradientNeutralChroma', 0.075),
+  };
   return 'window.dark2026Synthwave?.dispose();\nwindow.dark2026SynthwaveOptions = '
-    + JSON.stringify(options) + ';\n' + script + '\n';
+    + JSON.stringify(options) + ';\n' + gradientScript + '\n' + script + '\n';
 }
 
 function activate(context) {
   context.subscriptions.push(registerConceptHighlighting(vscode, theme.semanticTokenColors['concept:cpp'].foreground,
     theme.tokenColors.find(rule => rule.name === 'C++ value template parameters').settings.foreground));
-  context.subscriptions.push(registerEnumTypeHighlighting(vscode, theme.semanticTokenColors['enum:cpp'].foreground));
+  context.subscriptions.push(registerEnumTypeHighlighting(vscode,
+    theme.semanticTokenColors['enum:cpp'].foreground,
+    theme.semanticTokenColors['enumMember:cpp'].foreground));
   async function apply(enabled) {
     const loader = vscode.extensions.getExtension('be5invis.vscode-custom-css');
     if (!loader) {
