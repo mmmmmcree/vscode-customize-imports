@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
 const { analyzeEnums, enumTypeSeeds, registerEnumTypeHighlighting } = require('../src/cpp-enums');
 const themeSemantics = require('../themes/dark2026-one-dark-pro-color-theme.json').semanticTokenColors;
+const classColor = themeSemantics['class:cpp'].foreground;
 const enumColor = themeSemantics['enum:cpp'].foreground;
 const enumMemberColor = themeSemantics['enumMember:cpp'].foreground;
 
@@ -61,7 +62,7 @@ function host(source, provider, definitionProvider) {
   const marked = () => editor.decorations.map(range => document.getText(range));
   const markedMembers = () => editor.memberDecorations.map(range => document.getText(range));
   // Model cpptools' generic type color and TextMate red fallback first, then VS Code's decoration foreground.
-  const typeColor = range => editor.decorations.some(mark => document.offsetAt(mark.start) === document.offsetAt(range.start)) ? enumColor : '#e5c07b';
+  const typeColor = range => editor.decorations.some(mark => document.offsetAt(mark.start) === document.offsetAt(range.start)) ? enumColor : classColor;
   const memberColor = range => editor.memberDecorations.some(mark => document.offsetAt(mark.start) === document.offsetAt(range.start)) ? enumMemberColor : '#e06c75';
   return { vscode, document, editor, values, calls, definitionCalls, history, memberHistory, listeners,
     marked, markedMembers, typeColor, memberColor, disposed: () => disposedTypes.includes(enumColor),
@@ -97,7 +98,7 @@ test('generic cpptools type colors are overridden only for DrainDirection and it
   await until(() => state.marked().length === 5);
   assert.equal(state.calls.length, 1, 'The declaration highlight result also covers using-enum');
   assert.ok(state.document.ranges('DrainDirection').every(range => state.typeColor(range) === enumColor));
-  assert.ok(state.document.ranges('DrainView').every(range => state.typeColor(range) === '#e5c07b'));
+  assert.ok(state.document.ranges('DrainView').every(range => state.typeColor(range) === classColor));
   assert.ok(state.marked().every(word => word === 'DrainDirection'), 'Keywords and enum members are not painted');
 });
 
@@ -109,7 +110,7 @@ test('an identically named class in another namespace is excluded by language-se
   await until(() => state.marked().length === 2);
   const ranges = state.document.ranges('Mode');
   assert.ok(ranges.slice(0, 2).every(range => state.typeColor(range) === enumColor));
-  assert.ok(ranges.slice(2).every(range => state.typeColor(range) === '#e5c07b'));
+  assert.ok(ranges.slice(2).every(range => state.typeColor(range) === classColor));
 });
 
 test('multiple enum symbols retain independent reference groups', async t => {
@@ -180,7 +181,7 @@ test('changing an enum declaration to a class immediately removes the old enum f
   await until(() => state.marked().length === 2);
   state.emit('text', state.document.edit(0, 'enum class'.length, 'class'));
   assert.deepEqual(state.marked(), []);
-  assert.ok(state.document.ranges('DrainDirection').every(range => state.typeColor(range) === '#e5c07b'));
+  assert.ok(state.document.ranges('DrainDirection').every(range => state.typeColor(range) === classColor));
 });
 
 test('disable and disposal remove decorations and listeners without additional language requests', async () => {
@@ -375,7 +376,7 @@ namespace other {
   await until(() => state.marked().length === 2 && state.markedMembers().length === 2);
   const flagRanges = state.document.ranges('StateFlag');
   assert.ok(flagRanges.slice(0, 2).every(range => state.typeColor(range) === enumColor));
-  assert.ok(flagRanges.slice(2).every(range => state.typeColor(range) === '#e5c07b'));
+  assert.ok(flagRanges.slice(2).every(range => state.typeColor(range) === classColor));
   const memberRanges = state.document.ranges('eNone');
   assert.ok(memberRanges.slice(0, 2).every(range => state.memberColor(range) === enumMemberColor));
   assert.ok(memberRanges.slice(2).every(range => state.memberColor(range) === '#e06c75'));

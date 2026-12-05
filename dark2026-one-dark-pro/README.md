@@ -2,9 +2,9 @@
 
 Dark 2026 界面与 One Dark Pro 完整的语法、语义高亮配色，附带 Synthwave 光晕。
 
-C++ 使用明亮雾蓝显示命名空间、黄色显示类和结构体名称、薄荷绿显示 concept 名称；枚举类型名为柔玫粉，与命名空间区分，枚举成员为荧光绿 `#7CFF6B`，与 `#include` 文件名的字符串绿、青色的 `void`／`bool` 和橙色的宏区分。`enum class MyClass` 中单独区分的是 `MyClass`，`enum`、`class`、`struct`、`constexpr`／`consteval`／`constinit`／`static_assert` 等关键字沿用 One Dark Pro 的紫色。类型查询、转换及基础类型为青色。完整分组见[配色说明](Dark2026-OneDarkPro.md)。C++ 规则独立维护在 `languages/cpp.json`，随主题构建合并，无需单独安装语言配色插件。
+C++ 使用明亮雾蓝显示命名空间、柔玫瑰金 `#E4B49E` 显示类和结构体名称、薄荷绿显示 concept 名称；枚举类型名为柔玫粉，与命名空间区分，枚举成员为柔翠绿 `#66BC6C`，亮度收敛以融入整体配色，同时与 `#include` 文件名的字符串绿、薄荷绿 concept、青色的 `void`／`bool` 和焦糖橘 `#DC8652` 的宏与常量保持区分。`enum class MyClass` 中单独区分的是 `MyClass`，`enum`、`class`、`struct`、`constexpr`／`consteval`／`constinit`／`static_assert` 等关键字沿用 One Dark Pro 的紫色。类型查询、转换及基础类型为青色。完整分组见[配色说明](Dark2026-OneDarkPro.md)。C++ 规则独立维护在 `languages/cpp.json`，随主题构建合并，无需单独安装语言配色插件。
 
-cpptools 1.35.6 的通用 `type` 分类会让枚举类型名与普通类名同色；仅添加 `enum:cpp` 主题规则不足以解决。扩展现在为显式枚举类型名提供稳定的补充前景色，并调用语言服务的符号高亮取得同文件引用：例如 `enum class DrainDirection` 中的 `DrainDirection` 及本文件引用使用柔玫粉，`class DrainView` 中的 `DrainView` 保留黄色。`enum`、`class` 关键字不涂成类型色，不按同名字符串全局替换。原生服务提供独立 `enum` 分类时自动交给原生语义高亮；可用 `dark2026OneDarkPro.cppEnumTypeHighlighting` 关闭补充层，不需要 Loader。
+cpptools 1.35.6 的通用 `type` 分类会让枚举类型名与普通类名同色；仅添加 `enum:cpp` 主题规则不足以解决。扩展现在为显式枚举类型名提供稳定的补充前景色，并调用语言服务的符号高亮取得同文件引用：例如 `enum class DrainDirection` 中的 `DrainDirection` 及本文件引用使用柔玫粉，`class DrainView` 中的 `DrainView` 保留柔玫瑰金。`enum`、`class` 关键字不涂成类型色，不按同名字符串全局替换。原生服务提供独立 `enum` 分类时自动交给原生语义高亮；可用 `dark2026OneDarkPro.cppEnumTypeHighlighting` 关闭补充层，不需要 Loader。
 
 枚举补充层覆盖当前文件里的声明、前向声明、`using enum` 等显式枚举入口及语言服务返回的同文件符号范围。类模板内的嵌套枚举在 cpptools 1.35.6 下存在两处缺失：声明处符号高亮只返回声明自身、不返回类内及类外引用，且类模板内所有枚举成员均不生成 `enumMember` 语义 token（导致 `StateFlag::eNone` 等引用回退为黄色与红色）。补充层在检测到此类缺失时借助 `vscode.executeDefinitionProvider` 与符号高亮确认并补全类模板枚举类型及成员的同文件引用，保留普通类名、同名其他符号与关键字原色。没有显式枚举入口的其他文件中引用，继续由语言服务配色；不扫描整个工作区或把所有通用类型改成枚举色。
 
@@ -14,7 +14,7 @@ cpptools 1.35.6 的通用 `type` 分类会让枚举类型名与普通类名同�
 
 此补充层仍是编辑器装饰，不是 cpptools 新增的原生语义分类；首次确认仍需等待语言服务。普通类模板、函数模板和变量模板也可能成为候选，但定义未确认为 concept 时不改变其颜色，不按 `_c` 后缀猜测。若只希望使用原生配色，设置 `"dark2026OneDarkPro.cppConceptHighlighting": false`，无需 Loader。提供 `concept` 分类的语言服务会通过主题原生语义规则显示薄荷绿。
 
-模板签名也区分类型参数和值参数：`template <queue_c Queue, DrainDirection direction = from_front>` 中，`Queue` 使用类型参数淡紫 `#B8A9FF`，`direction` 使用值参数杏橙 `#FFC28C`，分别区别于普通类的黄色和变量的珊瑚红；`queue_c` 为薄荷绿，`DrainDirection` 为枚举柔玫粉，`from_front` 为荧光绿。命名头与 concept 补色共用一次转到定义查询，确认为 concept 后为类型参数补色，确认为普通类型后为值参数补色；不凭名字大小写或 `_c` 后缀判断。`typename T`、`class T`、内置类型和 `auto` 等明确参数直接按语法识别，函数指针等复杂声明保持原生配色。此补充只覆盖模板签名中的参数名，引用继续由语言服务处理；它沿用稳定范围、版本缓存和查询限流，可独立用 `dark2026OneDarkPro.cppTemplateParameterHighlighting` 关闭。服务提供原生 `typeParameter` 分类时接管类型参数；值参数继续单独补色，避免与普通函数参数混色。两类模板参数的光晕也独立统计频次，基础强度分别为 0.40 和 0.28。
+模板签名也区分类型参数和值参数：`template <queue_c Queue, DrainDirection direction = from_front>` 中，`Queue` 使用类型参数淡紫 `#B8A9FF`，`direction` 使用值参数杏橙 `#FFC28C`，分别区别于普通类的柔玫瑰金和变量的珊瑚红；`queue_c` 为薄荷绿，`DrainDirection` 为枚举柔玫粉，`from_front` 为柔翠绿。命名头与 concept 补色共用一次转到定义查询，确认为 concept 后为类型参数补色，确认为普通类型后为值参数补色；不凭名字大小写或 `_c` 后缀判断。`typename T`、`class T`、内置类型和 `auto` 等明确参数直接按语法识别，函数指针等复杂声明保持原生配色。此补充只覆盖模板签名中的参数名，引用继续由语言服务处理；它沿用稳定范围、版本缓存和查询限流，可独立用 `dark2026OneDarkPro.cppTemplateParameterHighlighting` 关闭。服务提供原生 `typeParameter` 分类时接管类型参数；值参数继续单独补色，避免与普通函数参数混色。两类模板参数的光晕也独立统计频次，基础强度分别为 0.40 和 0.28。
 
 从仓库根目录执行 `python scripts/install.py --plugin dark2026-one-dark-pro`。安装后按 `Ctrl+K Ctrl+T`，选择 **Dark 2026 + One Dark Pro**。
 
@@ -54,7 +54,9 @@ python scripts/build_theme.py
 python ../scripts/package_vsix.py .
 ```
 
-安装产物为 `dist/dark2026-one-dark-pro-1.2.28.vsix`。直接打包和安装不要求本机有 One Dark Pro 扩展；重新生成配色时才需要。
+安装产物为 `dist/dark2026-one-dark-pro-1.2.29.vsix`。直接打包和安装不要求本机有 One Dark Pro 扩展；重新生成配色时才需要。
+
+`1.2.29` 将 C++ 枚举成员配色由高亮荧光绿 `#7CFF6B` 调整为更柔和的柔翠绿 `#66BC6C`；同时对全局类／类型与常量／字面量／宏进行联动分层：类／类型由原黄色 `#E5C07B` 调整为柔玫瑰金 `#E4B49E` 并特调为柔玫瑰金→晚霞玫红渐变（`#e4b49e → #e86c86`），同步将类型组（类／枚举类型）光晕基础强度由 `0.85` 回调至 `0.65`，常量／布尔／数字／宏由原 `#D19A66` 调整为焦糖橘 `#DC8652` 并特调为焦糖橘→深珊瑚橘渐变（`#dc8652 → #ea6746`）；同步更新 TextMate、语义高亮、类模板枚举成员补色、`build_theme.py` 重映射支持、Synthwave 光晕分组与语法渐变。
 
 `1.2.28` 参考 Woodfish Theme 为代码与粘性滚动加入基于 OKLCH 的语法渐变引擎（`dark2026OneDarkPro.syntaxGradient`）以及字符串彩虹渐变色（`dark2026OneDarkPro.stringRainbow`）：支持 Monaco 拆分长 token 的连续渐变拼接、兼容本扩展的 C++ `ced-*` 补充着色并跳过外部背景装饰/幽灵提示、保留 Emoji 原色，切换主题或停用时自动清理；同时修复类模板内枚举在 cpptools 1.35.6 中引用配色回退的问题（如 `StateFlag::eNone`），借助转到定义与引用高亮补全类模板枚举类型与成员同文件引用配色。
 

@@ -18,7 +18,7 @@
     ? clamp(options.gradientNeutralChroma, 0, 0.4) : 0.075;
   const profiles = {
     text: 0.10, comment: 0.04, variable: 0.18, string: 0.24, literal: 0.34,
-    keyword: 0.40, namespace: 0.52, function: 0.52, enum: 0.72, concept: 0.78, type: 0.85,
+    keyword: 0.40, namespace: 0.52, function: 0.52, type: 0.65, enum: 0.72, concept: 0.78,
     typeParameter: 0.40, valueParameter: 0.28, diagnostic: 0.55,
   };
   // One Dark Pro token colors and our C++ colors identify role groups.
@@ -26,15 +26,15 @@
   const roles = {
     '#abb2bf': 'text', '#ffffff': 'text', '#282c34': 'text',
     '#7f848e': 'comment', '#5c6370': 'comment', '#e06c75': 'variable',
-    '#98c379': 'string', '#d19a66': 'literal', '#c678dd': 'keyword',
-    '#61afef': 'function', '#56b6c2': 'enum', '#e5c07b': 'type',
+    '#98c379': 'string', '#dc8652': 'literal', '#c678dd': 'keyword',
+    '#61afef': 'function', '#56b6c2': 'enum', '#e4b49e': 'type',
     '#9bbde0': 'namespace', '#7ec8b5': 'concept',
-    '#dca3c9': 'type', '#7cff6b': 'enum',
+    '#dca3c9': 'type', '#66bc6c': 'enum',
     '#b8a9ff': 'typeParameter', '#ffc28c': 'valueParameter',
     '#f44747': 'diagnostic', '#be5046': 'diagnostic',
   };
   // Pure foreground colors used by this extension's own C++ supplementary decorations.
-  const cppDecorationColors = new Set(['#7ec8b5', '#dca3c9', '#7cff6b', '#b8a9ff', '#ffc28c']);
+  const cppDecorationColors = new Set(['#7ec8b5', '#dca3c9', '#66bc6c', '#b8a9ff', '#ffc28c']);
   const colorContext = document.createElement('canvas').getContext('2d');
   const style = document.createElement('style');
   style.id = 'dark2026-synthwave';

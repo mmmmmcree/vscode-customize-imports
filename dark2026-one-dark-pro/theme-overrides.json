@@ -24,6 +24,10 @@
     "tab.unfocusedActiveBorderTop": "#00000000",
     "tab.selectedBorderTop": "#00000000"
   },
+  "tokenColorMap": {
+    "#e5c07b": "#e4b49e",
+    "#d19a66": "#dc8652"
+  },
   "tokenColors": [],
   "semanticTokenColors": {}
 }
