@@ -138,7 +138,7 @@ class FakeElement {
 test('OKLCH gradient derivation covers Dark 2026 + One Dark Pro and C++ colors with readable contrast', () => {
   const derivedChromatic = [
     '#c678dd', '#61afef', '#56b6c2',
-    '#9bbde0', '#7ec8b5', '#dca3c9', '#66bc6c', '#b8a9ff', '#ffc28c', '#f44747',
+    '#9bbde0', '#7ec8b5', '#3eb498', '#b8a9ff', '#ffc28c', '#f44747',
   ];
   for (const hex of derivedChromatic) {
     const result = gradient.deriveTokenGradient(hex, {
@@ -237,6 +237,32 @@ test('literal caramel orange #dc8652 deepens into coral orange instead of drifti
   assert.ok(contrastOn(result.stops[1]) >= 5.5, `Expected readable coral orange on #121314`);
 
   const faded = gradient.deriveTokenGradient('rgba(220, 134, 82, 0.5)', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+  });
+  assert.equal(faded.kind, 'tuned');
+  assert.ok(faded.stops.every(stop => stop.endsWith(', 0.5)')));
+});
+
+test('enum type electric ice cyan #70dcee sweeps into neon azure with crisp contrast', () => {
+  const result = gradient.deriveTokenGradient('#70dcee', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+    stringRainbow: true,
+  });
+  assert.equal(result.kind, 'tuned');
+  assert.equal(result.rainbowString, false);
+  assert.equal(result.angle, null);
+  assert.equal(result.stops.length, 2);
+  const startOk = oklchOf(result.stops[0]);
+  const endOk = oklchOf(result.stops[1]);
+  assert.ok(endOk.l < startOk.l - 0.08, `Expected deeper azure lightness: ${startOk.l} -> ${endOk.l}`);
+  assert.ok(endOk.c > startOk.c, `Expected richer neon-azure chroma: ${startOk.c} -> ${endOk.c}`);
+  const endHue = gradient.normalizeHue(endOk.h);
+  assert.ok(endHue >= 235 && endHue <= 255, `Expected neon-azure hue, got ${endHue}`);
+  assert.ok(contrastOn(result.stops[1]) >= 7.0, `Expected readable neon azure on #121314`);
+
+  const faded = gradient.deriveTokenGradient('rgba(112, 220, 238, 0.5)', {
     background: DARK_BG,
     foreground: ONE_DARK_FG,
   });
@@ -571,8 +597,8 @@ test('synthwave84.js integrates scanColors, C++ ced safety filtering, theme swit
     cssRules: [
       { selectorText: '.mtk4', style: { color: '#98c379' } },
       { selectorText: '.mtk8', style: { color: '#e4b49e' } },
-      { selectorText: '.ced-2-enum-1', style: { color: '#dca3c9' } },
-      { selectorText: '.ced-4-enummember-1', style: { color: '#66bc6c' } },
+      { selectorText: '.ced-2-enum-1', style: { color: '#70dcee' } },
+      { selectorText: '.ced-4-enummember-1', style: { color: '#3eb498' } },
       { selectorText: '.ced-3-bg-1', style: { color: '#7ec8b5', backgroundColor: '#223344' } },
     ],
   };

@@ -50,8 +50,8 @@ SCM 统计卡片 `.scm-lines-hover` 与原生图表卡片 `.history-item-hover` 
 | --- | --- | --- |
 | 命名空间 | `std`、`app` | 明亮雾蓝 `#9BBDE0` |
 | 类、结构体 | `Widget`、`Record` | 柔玫瑰金 `#E4B49E` |
-| 枚举类型名 | `enum class MyClass` 中的 `MyClass`、`State` | 柔玫粉 `#DCA3C9` |
-| 枚举成员／枚举常量 | `State::Idle`、`LegacyIdle` | 柔翠绿 `#66BC6C` |
+| 枚举类型名 | `enum class MyClass` 中的 `MyClass`、`State` | 电光冰青 `#70DCEE` |
+| 枚举成员／枚举常量 | `State::Idle`、`LegacyIdle` | 碧湖青 `#3EB498` |
 | 宏 | `#define LIMIT 8` 中的 `LIMIT` 及其引用 | 焦糖橘 `#DC8652` |
 | Concept 名称 | `Addable`、`std::same_as` | 薄荷绿 `#7EC8B5` |
 | 模板类型参数 | `typename T`、`queue_c Queue` 中的 `T`、`Queue` | 淡紫 `#B8A9FF` |
@@ -68,17 +68,17 @@ SCM 统计卡片 `.scm-lines-hover` 与原生图表卡片 `.history-item-hover` 
 
 `noexcept` 在函数声明、`noexcept(...)` 表达式与复合要求中的颜色保持一致。`syntaxes/cpp-modern.tmLanguage.json` 补充内置语法缺少的 concept 声明名、复合要求中的 `noexcept` 和模块 `import` 分类，排除注释、字符串与预处理上下文。语法补充随扩展启用，其他主题按自己的规则显示这些 scope；上述自定义配色仅属于本主题的 C++ 规则。
 
-枚举类型名和成员同时配置 C++ 专属 TextMate 与 `enum:cpp`／`enumMember:cpp` 语义规则。区分作用于声明后的类型名和枚举成员，`enum class`、普通 `class` 及模板参数中的 `class` 关键字都保留紫色。成员声明即使没有语言服务也有柔翠绿色，以更柔和的明度和更正的绿色色相与 `#include` 文件名的字符串绿 `#98C379` 区分；跨作用域的枚举类型与成员引用需要语言服务提供准确语义分类。
+枚举类型名和成员同时配置 C++ 专属 TextMate 与 `enum:cpp`／`enumMember:cpp` 语义规则。区分作用于声明后的类型名和枚举成员，`enum class`、普通 `class` 及模板参数中的 `class` 关键字都保留紫色。成员声明即使没有语言服务也有碧湖青色，与电光冰青枚举类型同属冷青色系、以更沉稳的明度与偏翠湖色相区分，并与 `#include` 文件名的字符串绿 `#98C379` 保持区隔；跨作用域的枚举类型与成员引用需要语言服务提供准确语义分类。
 
 cpptools 1.35.6 的实际 legend 没有独立 `enum` 类型，会把这类名字交给通用 `type` 配色，从而覆盖语法层的枚举类型色；同时对类模板内声明的枚举（含无作用域 `enum`、有作用域 `enum class`、匿名 `enum` 及嵌套结构体中的枚举），声明处的 `vscode.executeDocumentHighlights` 只返回声明自身、遗漏引用，且所有枚举成员均不输出 `enumMember` 语义 token，导致 `StateFlag::eNone` 等使用位置回退为类型黄色与 TextMate 变量红色。`src/cpp-enums.js` 为显式枚举类型名与类模板内枚举成员添加对应前景装饰，先通过公开命令 `vscode.executeDocumentHighlights` 获取当前文件中属于同一符号的范围；当声明高亮只覆盖声明自身或类模板内仍存在未覆盖的同名标识符（如 `StateFlag::eNone`、`using enum` 引入的无限定成员）时，再通过 `vscode.executeDefinitionProvider` 确认其定义指向当前文件的对应枚举声明并用引用高亮批量收敛，确保 `DrainDirection`、`StateFlag` 及成员引用准确着色，同时不把其他命名空间的同名类或变量一起改色，也不改变关键字。
 
-枚举类型补充层默认启用，可通过 `dark2026OneDarkPro.cppEnumTypeHighlighting` 关闭。语言服务提供原生 `enum` 分类时不添加任何类型或成员装饰，也不请求符号高亮或定义；不注册替代语义提供器，不额外请求整份语义 token。声明、前向声明、`using enum` 及类模板枚举成员声明立即上色，引用确认后合并更新；每个文件最多处理 32 个枚举类型入口与 128 个类模板枚举成员入口，单个入口最多执行 16 次定义确认，所有语言请求串行。编辑时跟踪范围，异步查询或暂时空结果不先清空旧色（并在未完全确认时按退避最多重试 3 次），相同范围不重复绘制。当前文件没有显式枚举入口时，其跨文件引用继续采用原生配色；不扫描项目建立全局名字表。
+枚举类型补充层默认启用，可通过 `dark2026OneDarkPro.cppEnumTypeHighlighting` 关闭。语言服务提供原生 `enum` 分类时不添加任何类型或成员装饰，也不请求符号高亮或定义；不注册替代语义提供器，不额外请求整份语义 token。声明、前向声明、`using enum` 及类模板枚举成员声明立即上色，引用确认后合并更新；对可见区内的跨文件类型位候选（如 `Mode::Idle`、`Mode x`、`std::optional<Mode>`、`static_cast<Mode>(v)`、`using A = Mode`、`auto f() -> Mode` 等，排除关键字、`std` 及成员访问），通过 `vscode.executeDefinitionProvider` 定位目标头文件并解析确认其指向真实 `enum` 声明后，再用 `vscode.executeDocumentHighlights` 批量收敛当前文件内同符号全部引用，每次刷新最多探查 32 个跨文件符号、所有语言请求串行，目标头文件按版本缓存解析。每个文件最多处理 32 个本地枚举类型入口与 128 个类模板枚举成员入口，单个入口最多执行 16 次定义确认。当前文件或定义头文件编辑时实时跟踪范围位移，异步查询或暂时空结果不先清空旧色（并在未完全确认时按退避最多重试 3 次），相同范围不重复绘制；若头文件中的枚举被改为普通类或删除则立即撤销旧色，不扫描整个工作区建立全局名字表。
 
 `constexpr` 曾与宏同色，是本主题显式复用了橙色 `#D19A66`，并不表示语言服务把它归为宏。现在移除额外覆盖，沿用 One Dark Pro 的紫色关键字规则，宏继续使用橙色；不改变其声明的变量或函数名称配色。
 
-自定义色板将全局类／类型色由原 One Dark Pro 黄色 `#E5C07B` 调整为柔玫瑰金 `#E4B49E`，将全局常量／字面量／宏由原橙色 `#D19A66` 调整为焦糖橘 `#DC8652`（两者均经 `theme-overrides.json` 的 `tokenColorMap` 在构建时统一重映射），使通透的柔玫瑰金类名与沉稳的焦糖橘常量清晰分层，并保持原有的函数蓝、关键字紫、基础类型青和字符串绿。命名空间使用明亮雾蓝，与后续类型名的明度更接近，Concept 保留薄荷绿；枚举类型名采用柔玫粉，避开命名空间所在的蓝色系，枚举成员用柔翠绿在保持柔和明度的同时拉开与字符串绿、薄荷绿 concept 和宏橙的色差。关键字不再另拆颜色。颜色选择结合真实项目中的模板、约束、枚举和函数实现比较。
+自定义色板将全局类／类型色由原 One Dark Pro 黄色 `#E5C07B` 调整为柔玫瑰金 `#E4B49E`，将全局常量／字面量／宏由原橙色 `#D19A66` 调整为焦糖橘 `#DC8652`（两者均经 `theme-overrides.json` 的 `tokenColorMap` 在构建时统一重映射），使通透的柔玫瑰金类名与沉稳的焦糖橘常量清晰分层，并保持原有的函数蓝、关键字紫、基础类型青和字符串绿。命名空间使用明亮雾蓝，与后续类型名的明度更接近，Concept 保留薄荷绿；枚举类型名采用电光冰青，与暖调柔玫瑰金类名形成鲜明冷暖对比；枚举成员采用同色系偏沉稳的碧湖青，既在视觉上与枚举类型自然关联，又在明度与青绿倾向上清晰区分。关键字不再另拆颜色。颜色选择结合真实项目中的模板、约束、枚举和函数实现比较。
 
-模板签名中的类型参数与值参数也分别着色。例如 `template <queue_c Queue, DrainDirection direction = from_front>` 的 `Queue` 是受约束的类型参数，使用淡紫 `#B8A9FF`；`direction` 是枚举类型的值参数，使用杏橙 `#FFC28C`，分别区别于普通类名柔玫瑰金 `#E4B49E` 与变量珊瑚红 `#E06C75`。`queue_c` 和 `DrainDirection` 仍按 concept、枚举类型各自着色，`from_front` 为柔翠绿。
+模板签名中的类型参数与值参数也分别着色。例如 `template <queue_c Queue, DrainDirection direction = from_front>` 的 `Queue` 是受约束的类型参数，使用淡紫 `#B8A9FF`；`direction` 是枚举类型的值参数，使用杏橙 `#FFC28C`，分别区别于普通类名柔玫瑰金 `#E4B49E` 与变量珊瑚红 `#E06C75`。`queue_c` 和 `DrainDirection` 仍按 concept、枚举类型各自着色，`from_front` 为碧湖青。
 
 内置语法与 Better C++ Syntax 会把这两类参数名都标为 `entity.name.type.template`，主题将该 scope 及原生 `typeParameter:cpp` 设为淡紫。`src/cpp-concepts.js` 复用同一批转到定义查询确认模板开头的命名符号：确认为 concept 时为类型参数补淡紫，确认为普通类型、枚举或直接别名时为值参数名补杏橙。`typename T`、`class T`、内置类型、`auto`、引用等明确参数按语法直接识别，复杂的函数指针等声明不强行改色。只覆盖模板签名中的参数名，其引用继续交给语言服务；这仍是装饰补色，首次确认需要等待索引。`dark2026OneDarkPro.cppTemplateParameterHighlighting` 可独立关闭；提供原生 `typeParameter` 分类时接管类型参数，值参数继续补色以区分通用 `parameter`。不注册替代语义提供器，也不额外请求完整语义 token 流。
 
@@ -120,17 +120,17 @@ python scripts/install.py --plugin dark2026-one-dark-pro
 | C++ 模板类型参数（淡紫） | 0.40 |
 | 函数 | 0.52 |
 | C++ 命名空间（雾蓝色） | 0.52，与函数一致 |
-| 类、类型与柔玫粉枚举类型组 | 0.65 |
+| 类、类型与电光冰青枚举类型组 | 0.65 |
 | 枚举成员与青色类型组 | 0.72 |
 | C++ concept（薄荷绿） | 0.78 |
 
-在基础强度上，默认按当前可见代码各组的出现频次乘以 0.65–1.35 的系数，频次越高系数越小。这样大量变量和符号不会淹没少数类名。分类来自主题配色，不是完整的语法解析；同色的语法类型会共用一个组。青色类型查询与柔翠绿枚举成员共组，柔玫粉枚举类型名与柔玫瑰金类名共用类型组，编译期与其他紫色关键字共组，橙色宏与数值字面量共组，蓝色模块关键字与蓝色函数共组。Concept 的薄荷绿有独立频次统计。统计的是 Monaco 已渲染的可见代码，不是整个文件或项目；变化后等待 250 毫秒再合并更新，最多扫描 5000 个 token，不逐帧分析文本。
+在基础强度上，默认按当前可见代码各组的出现频次乘以 0.65–1.35 的系数，频次越高系数越小。这样大量变量和符号不会淹没少数类名。分类来自主题配色，不是完整的语法解析；同色的语法类型会共用一个组。青色类型查询与碧湖青枚举成员共组，电光冰青枚举类型名与柔玫瑰金类名共用类型组，编译期与其他紫色关键字共组，橙色宏与数值字面量共组，蓝色模块关键字与蓝色函数共组。Concept 的薄荷绿有独立频次统计。统计的是 Monaco 已渲染的可见代码，不是整个文件或项目；变化后等待 250 毫秒再合并更新，最多扫描 5000 个 token，不逐帧分析文本。
 
 用 `dark2026OneDarkPro.glowIntensity`（默认 1，范围 0–2）调整代码光晕总强度，用 `dark2026OneDarkPro.frequencyAware`（默认 true）开关频次调整。修改后运行启用或更新光晕命令；关闭频次调整后仍保留各组不同的基础强度。颜色始终来自 `currentColor`，没有恢复独立手工泛光色板。
 
 语法渐变参考 Woodfish Theme 的渲染引擎实现（`media/syntax-gradient.js`），与 Synthwave 光晕共用同一加载入口，仅在选中本主题时激活，切换主题或停用时完整清除标记和行内样式变量：
 
-- **OKLCH 语法渐变**（`dark2026OneDarkPro.syntaxGradient`，默认 `true`）：彩色语法 token 从自身颜色出发，沿 OKLCH 色环顺向旋转 `gradientHueShift`（默认 `32°`），向终点色相的 sRGB 最高彩度明度偏移（受 `gradientLightnessDelta` 默认 `0.12` 约束）并提升鲜艳度，同时自动校核在 `#121314` 背景上的 WCAG 对比度不低于原色（上限 4.5:1）；其中变量红 `#E06C75` 特调为珊瑚红→深绯红（`#e06c75 → #d93548`），避免顺向色环偏移导致偏橘；全局类／类型柔玫瑰金 `#E4B49E` 特调为柔玫瑰金→晚霞玫红（`#e4b49e → #e86c86`），避免顺向色环漂移回黄色；全局常量／字面量／宏焦糖橘 `#DC8652` 特调为焦糖橘→深珊瑚橘（`#dc8652 → #ea6746`），避免顺向色环漂移至金黄。默认中性前景（`#ABB2BF`）在 `gradientNeutralChroma > 0`（默认 `0.075`）时呈现柔和淡彩虹，设为 `0` 时保持纯色；标点与暗色注释仅作轻微偏移。斜体字形与连字通过 `padding-inline: 0.12em` + 负外边距防止 `background-clip: text` 边缘裁切。
+- **OKLCH 语法渐变**（`dark2026OneDarkPro.syntaxGradient`，默认 `true`）：彩色语法 token 从自身颜色出发，沿 OKLCH 色环顺向旋转 `gradientHueShift`（默认 `32°`），向终点色相的 sRGB 最高彩度明度偏移（受 `gradientLightnessDelta` 默认 `0.12` 约束）并提升鲜艳度，同时自动校核在 `#121314` 背景上的 WCAG 对比度不低于原色（上限 4.5:1）；其中变量红 `#E06C75` 特调为珊瑚红→深绯红（`#e06c75 → #d93548`），避免顺向色环偏移导致偏橘；全局类／类型柔玫瑰金 `#E4B49E` 特调为柔玫瑰金→晚霞玫红（`#e4b49e → #e86c86`），避免顺向色环漂移回黄色；全局常量／字面量／宏焦糖橘 `#DC8652` 特调为焦糖橘→深珊瑚橘（`#dc8652 → #ea6746`），避免顺向色环漂移至金黄；C++ 枚举类型电光冰青 `#70DCEE` 特调为电光冰青→霓虹晴蓝（`#70dcee → #3ea8fa`），拉满渐变层次并与同色系碧湖青枚举成员（自然渐变 `#3eb498 → #19cdde`）自然衔接。默认中性前景（`#ABB2BF`）在 `gradientNeutralChroma > 0`（默认 `0.075`）时呈现柔和淡彩虹，设为 `0` 时保持纯色；标点与暗色注释仅作轻微偏移。斜体字形与连字通过 `padding-inline: 0.12em` + 负外边距防止 `background-clip: text` 边缘裁切。
 - **字符串彩虹渐变**（`dark2026OneDarkPro.stringRainbow`，默认 `true`）：针对字符串语义组（`#98C379`）应用柔和明度（OKLCH `L = 0.68–0.74`、对比度 `6.1–8.5:1`）的 9 色 135° 彩虹渐变，并保持半透明淡化字符串的透明度、用柔和中性冷光替代原绿色光晕以避免与粉/蓝字符冲突。由于渲染层按 token 颜色而非 TextMate scope 分组，共享 `#98C379` 的 Markdown 行内代码和 diff 新增行也会沿用此效果；JSON 键名（`#E06C75`）与正则（`#56B6C2`）保持原分色。
 - **连续拼接与兼容性**：Monaco 会按空格或每 50 字符拆分长 token（在长字符串和 Markdown 段落中尤为常见）；引擎按行测量相邻同色同类 span 并设置统一的 `background-size` / `background-position`，使其呈现一整条无断点的渐变，换行处自动断开。借助 `::highlight(dark2026-gradient-emoji)` 保留字符串内彩色 Emoji 的原生彩色字形；仅接受本扩展的纯前景色 C++ `ced-*` 装饰（concept、枚举类型、枚举成员、模板类型参数与模板值参数），自动跳过幽灵提示和带背景色的外部插件装饰。
 
@@ -155,7 +155,7 @@ python scripts/build_theme.py
 python ../scripts/package_vsix.py .
 ```
 
-第一个步骤需要本机已安装 Dark 2026 和 One Dark Pro，并自动合并 `theme-overrides.json` 与 `languages/*.json` 的界面颜色、TextMate 和语义定制；语言规则按文件名排序加载。第二个步骤使用仓库共用的 Python VSIX 打包器，将 `package.json.files` 白名单中的主题、语法补充、脚本、样式和图标连同文档、许可证及共用更新模块打包，生成 `dist/dark2026-one-dark-pro-1.2.29.vsix`。它不需要重新读取源主题，也不需要 pip 包、npm 依赖或 vsce。
+第一个步骤需要本机已安装 Dark 2026 和 One Dark Pro，并自动合并 `theme-overrides.json` 与 `languages/*.json` 的界面颜色、TextMate 和语义定制；语言规则按文件名排序加载。第二个步骤使用仓库共用的 Python VSIX 打包器，将 `package.json.files` 白名单中的主题、语法补充、脚本、样式和图标连同文档、许可证及共用更新模块打包，生成 `dist/dark2026-one-dark-pro-1.2.30.vsix`。它不需要重新读取源主题，也不需要 pip 包、npm 依赖或 vsce。
 
 自动检测使用 PATH 中的 `code` 和用户目录的 `.vscode/extensions`。自定义位置可在本插件目录指定：
 

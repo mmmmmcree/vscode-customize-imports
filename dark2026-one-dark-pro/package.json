@@ -2,7 +2,7 @@
   "name": "dark2026-one-dark-pro",
   "displayName": "Dark 2026 + One Dark Pro",
   "description": "Dark 2026 UI with One Dark Pro syntax and semantic highlighting.",
-  "version": "1.2.29",
+  "version": "1.2.30",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -47,7 +47,7 @@
         },
         "dark2026OneDarkPro.cppEnumTypeHighlighting": {
           "type": "boolean", "default": true,
-          "description": "语言服务只提供通用 type 分类或省略类模板内枚举成员语义 token 时，为枚举类型名、类模板枚举成员及其同文件引用补充配色，保留普通类名与关键字原色。提供原生 enum 分类时自动使用原生语义高亮。"
+          "description": "语言服务只提供通用 type 分类或省略类模板内枚举成员语义 token 时，为同文件及跨文件引用的枚举类型名与类模板枚举成员补充配色，保留普通类名与关键字原色。提供原生 enum 分类时自动使用原生语义高亮。"
         },
         "dark2026OneDarkPro.cppTemplateParameterHighlighting": {
           "type": "boolean", "default": true,

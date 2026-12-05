@@ -27,12 +27,12 @@
         "source.cpp entity.name.type.enum",
         "source.cpp support.type.enum"
       ],
-      "settings": { "foreground": "#dca3c9" }
+      "settings": { "foreground": "#70dcee" }
     },
     {
       "name": "C++ enum members",
       "scope": "source.cpp variable.other.enummember",
-      "settings": { "foreground": "#66bc6c" }
+      "settings": { "foreground": "#3eb498" }
     },
     {
       "name": "C++ type template parameters",
@@ -119,8 +119,8 @@
     "namespace:cpp": { "foreground": "#9bbde0" },
     "class:cpp": { "foreground": "#e4b49e" },
     "struct:cpp": { "foreground": "#e4b49e" },
-    "enum:cpp": { "foreground": "#dca3c9" },
-    "enumMember:cpp": { "foreground": "#66bc6c" },
+    "enum:cpp": { "foreground": "#70dcee" },
+    "enumMember:cpp": { "foreground": "#3eb498" },
     "concept:cpp": { "foreground": "#7ec8b5" },
     "typeParameter:cpp": { "foreground": "#b8a9ff" }
   }

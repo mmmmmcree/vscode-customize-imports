@@ -2476,14 +2476,14 @@
         "source.cpp support.type.enum"
       ],
       "settings": {
-        "foreground": "#dca3c9"
+        "foreground": "#70dcee"
       }
     },
     {
       "name": "C++ enum members",
       "scope": "source.cpp variable.other.enummember",
       "settings": {
-        "foreground": "#66bc6c"
+        "foreground": "#3eb498"
       }
     },
     {
@@ -2632,10 +2632,10 @@
       "foreground": "#7ec8b5"
     },
     "enum:cpp": {
-      "foreground": "#dca3c9"
+      "foreground": "#70dcee"
     },
     "enumMember:cpp": {
-      "foreground": "#66bc6c"
+      "foreground": "#3eb498"
     },
     "typeParameter:cpp": {
       "foreground": "#b8a9ff"

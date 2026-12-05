@@ -9,22 +9,36 @@ const classColor = themeSemantics['class:cpp'].foreground;
 const enumColor = themeSemantics['enum:cpp'].foreground;
 const enumMemberColor = themeSemantics['enumMember:cpp'].foreground;
 
-class Range { constructor(start, end) { this.start = start; this.end = end; } }
-function host(source, provider, definitionProvider) {
-  const document = {
-    uri: { toString: () => 'file:///drain.h' }, languageId: 'cpp', version: 1,
+class Range {
+  constructor(start, end) { this.start = start; this.end = end; }
+  intersection(other) {
+    const lt = (a, b) => a.line < b.line || (a.line === b.line && a.character < b.character);
+    if (lt(this.end, other.start) || lt(other.end, this.start)) return undefined;
+    return this;
+  }
+}
+function makeDoc(uriString, text) {
+  let source = text;
+  return {
+    uri: { toString: () => uriString }, languageId: 'cpp', version: 1,
     getText(range) { return range ? source.slice(this.offsetAt(range.start), this.offsetAt(range.end)) : source; },
     positionAt(offset) { const lines = source.slice(0, offset).split('\n'); return { line: lines.length - 1, character: lines.at(-1).length }; },
     offsetAt(position) { return source.split('\n').slice(0, position.line).reduce((size, line) => size + line.length + 1, 0) + position.character; },
-    edit(offset, length, text) { source = source.slice(0, offset) + text + source.slice(offset + length); this.version++; return { document: this, contentChanges: [{ rangeOffset: offset, rangeLength: length, text }] }; },
+    edit(offset, length, next) { source = source.slice(0, offset) + next + source.slice(offset + length); this.version++; return { document: this, contentChanges: [{ rangeOffset: offset, rangeLength: length, text: next }] }; },
     ranges(word) { return [...source.matchAll(new RegExp(`\\b${word}\\b`, 'g'))].map(match => new Range(this.positionAt(match.index), this.positionAt(match.index + word.length))); },
   };
+}
+function host(source, provider, definitionProvider, options = {}) {
+  const document = makeDoc(options.uri || 'file:///drain.h', source);
+  const docs = new Map([[document.uri.toString(), document]]);
+  for (const [uri, text] of Object.entries(options.headers || {})) docs.set(uri, typeof text === 'string' ? makeDoc(uri, text) : text);
   const listeners = new Map(), calls = [], definitionCalls = [], history = [], memberHistory = [];
   const on = name => callback => { listeners.set(name, callback); return { dispose() { listeners.delete(name); } }; };
   const values = { colorTheme: 'Dark 2026 + One Dark Pro', cppEnumTypeHighlighting: true, nativeEnums: false };
   const disposedTypes = [];
   const editor = {
     document, decorations: [], memberDecorations: [],
+    visibleRanges: options.visibleRanges,
     setDecorations(type, ranges) {
       if (type.color === enumMemberColor) {
         this.memberDecorations = ranges;
@@ -35,17 +49,27 @@ function host(source, provider, definitionProvider) {
       }
     },
   };
+  const workspace = {
+    getConfiguration: () => ({ get: (key, fallback) => values[key] ?? fallback }),
+    onDidChangeTextDocument: on('text'), onDidCloseTextDocument: on('close'), onDidChangeConfiguration: on('config'),
+  };
+  if (options.headers) {
+    workspace.openTextDocument = async uri => {
+      const found = docs.get(uri.toString());
+      if (!found) throw new Error(`Missing document: ${uri}`);
+      return found;
+    };
+  }
   const vscode = {
     Range, DecorationRangeBehavior: { ClosedClosed: 1 },
     window: { visibleTextEditors: [editor],
-      createTextEditorDecorationType(options) {
-        assert.ok([enumColor, enumMemberColor].includes(options.color));
-        assert.equal(options.rangeBehavior, 1);
-        return { color: options.color, dispose() { disposedTypes.push(options.color); } };
+      createTextEditorDecorationType(opts) {
+        assert.ok([enumColor, enumMemberColor].includes(opts.color));
+        assert.equal(opts.rangeBehavior, 1);
+        return { color: opts.color, dispose() { disposedTypes.push(opts.color); } };
       },
       onDidChangeVisibleTextEditors: on('editors'), onDidChangeTextEditorVisibleRanges: on('scroll'), onDidChangeActiveTextEditor: on('active') },
-    workspace: { getConfiguration: () => ({ get: (key, fallback) => values[key] ?? fallback }),
-      onDidChangeTextDocument: on('text'), onDidCloseTextDocument: on('close'), onDidChangeConfiguration: on('config') },
+    workspace,
     extensions: { onDidChange: on('extensions') },
     languages: { onDidChangeDiagnostics: on('diagnostics'), registerDocumentSemanticTokensProvider() { assert.fail('Must not replace cpptools'); } },
     commands: { async executeCommand(command, uri, position) {
@@ -64,7 +88,7 @@ function host(source, provider, definitionProvider) {
   // Model cpptools' generic type color and TextMate red fallback first, then VS Code's decoration foreground.
   const typeColor = range => editor.decorations.some(mark => document.offsetAt(mark.start) === document.offsetAt(range.start)) ? enumColor : classColor;
   const memberColor = range => editor.memberDecorations.some(mark => document.offsetAt(mark.start) === document.offsetAt(range.start)) ? enumMemberColor : '#e06c75';
-  return { vscode, document, editor, values, calls, definitionCalls, history, memberHistory, listeners,
+  return { vscode, document, docs, editor, values, calls, definitionCalls, history, memberHistory, listeners,
     marked, markedMembers, typeColor, memberColor, disposed: () => disposedTypes.includes(enumColor),
     disposedTypes: () => [...disposedTypes], emit: (name, event) => listeners.get(name)?.(event) };
 }
@@ -454,4 +478,174 @@ class Runtime {
   assert.equal(state.definitionCalls.length, 0);
   subscription.dispose();
   assert.deepEqual(state.disposedTypes().sort(), [enumMemberColor, enumColor].sort());
+});
+
+test('analyzeEnums collects cross-file type candidates while skipping keywords, std primitives and member accesses', () => {
+  const source = `#include "types.h"
+using DirAlias = DrainDirection;
+void apply(DrainDirection);
+auto current() const -> DrainDirection {
+  DrainDirection dir = DrainDirection::from_front;
+  std::optional<DrainDirection> opt;
+  std::uint8_t raw = static_cast<std::uint8_t>(dir);
+  auto cast = static_cast<DrainDirection>(raw);
+  auto init = DrainDirection{0};
+  auto sz = sizeof(DrainDirection);
+  obj.field = ptr->member;
+  return dir;
+}`;
+  const candidates = analyzeEnums(source).externalCandidates.map(token => token.text);
+  assert.ok(candidates.filter(word => word === 'DrainDirection').length >= 9);
+  assert.ok(!candidates.includes('std'));
+  assert.ok(!candidates.includes('uint8_t'));
+  assert.ok(!candidates.includes('field'));
+  assert.ok(!candidates.includes('member'));
+  assert.ok(!candidates.includes('DirAlias'));
+  assert.ok(!candidates.includes('dir'));
+  assert.ok(!candidates.includes('raw'));
+});
+
+test('cross-file enum class references are colored via header definition without coloring same-named classes', async t => {
+  const typesHeader = makeDoc('file:///types.h', `namespace app {
+enum class DrainDirection : std::uint8_t { from_front, from_back };
+class Widget {};
+}
+namespace other {
+class DrainDirection {};
+}`);
+  const mainSource = `#include "types.h"
+app::DrainDirection current = app::DrainDirection::from_front;
+std::optional<app::DrainDirection> backup;
+app::Widget widget;
+other::DrainDirection other_obj;
+`;
+  const state = host(
+    mainSource,
+    (document, position) => {
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      const all = document.ranges(word);
+      if (word === 'DrainDirection') {
+        const isOther = document.offsetAt(all[3].start) === offset;
+        return (isOther ? [all[3]] : all.slice(0, 3)).map(range => ({ range }));
+      }
+      return all.map(range => ({ range }));
+    },
+    (document, position) => {
+      const offset = document.offsetAt(position);
+      const word = document.getText().slice(offset).match(/^\w+/)[0];
+      if (word === 'DrainDirection') {
+        const all = document.ranges('DrainDirection');
+        const isOther = document.offsetAt(all[3].start) === offset;
+        const target = typesHeader.ranges('DrainDirection')[isOther ? 1 : 0];
+        return [{ targetUri: typesHeader.uri, targetSelectionRange: target }];
+      }
+      if (word === 'Widget') {
+        return [{ targetUri: typesHeader.uri, targetSelectionRange: typesHeader.ranges('Widget')[0] }];
+      }
+      return [];
+    },
+    { uri: 'file:///main.cpp', headers: { 'file:///types.h': typesHeader } },
+  );
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  t.after(() => subscription.dispose());
+  await until(() => state.marked().length === 3);
+  const dirRanges = state.document.ranges('DrainDirection');
+  assert.ok(dirRanges.slice(0, 3).every(range => state.typeColor(range) === enumColor));
+  assert.equal(state.typeColor(dirRanges[3]), classColor, 'Same-named class in another namespace stays class color');
+  assert.ok(state.document.ranges('Widget').every(range => state.typeColor(range) === classColor));
+});
+
+test('header edits preserve shifted cross-file enum colors, remove converted classes and pick up new enums', async t => {
+  const typesHeader = makeDoc('file:///types.h', `enum class Mode { Idle, Busy };
+class Target {};
+`);
+  const mainSource = `#include "types.h"
+Mode current = Mode::Idle;
+Target target;
+`;
+  const state = host(
+    mainSource,
+    (document, position) => {
+      const word = document.getText().slice(document.offsetAt(position)).match(/^\w+/)[0];
+      return document.ranges(word).map(range => ({ range }));
+    },
+    (document, position) => {
+      const word = document.getText().slice(document.offsetAt(position)).match(/^\w+/)[0];
+      const match = typesHeader.ranges(word)[0];
+      return match ? [{ uri: typesHeader.uri, range: match }] : [];
+    },
+    { uri: 'file:///main.cpp', headers: { 'file:///types.h': typesHeader } },
+  );
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  t.after(() => subscription.dispose());
+  await until(() => state.marked().length === 2 && state.marked().every(w => w === 'Mode'));
+
+  // Inserting comments in the header shifts Mode's declaration without dropping its color in main.cpp.
+  const beforeShift = state.history.length;
+  state.emit('text', typesHeader.edit(0, 0, '// header banner\n'));
+  assert.equal(state.marked().length, 2);
+  assert.ok(state.history.slice(beforeShift).every(words => words.length === 2));
+
+  // Changing `enum class Mode` to `class Mode` in types.h removes Mode's enum color immediately.
+  const enumPos = typesHeader.getText().indexOf('enum class Mode');
+  state.emit('text', typesHeader.edit(enumPos, 'enum class'.length, 'class'));
+  assert.deepEqual(state.marked(), []);
+
+  // Converting `class Target` to `enum class Target` in types.h colors Target after revalidation.
+  const targetPos = typesHeader.getText().indexOf('class Target');
+  state.emit('text', typesHeader.edit(targetPos, 'class'.length, 'enum class'));
+  await until(() => state.marked().length === 1 && state.marked()[0] === 'Target');
+});
+
+test('cross-file enums only probe visible candidates, recover on scroll and survive transient indexing misses', async t => {
+  const typesHeader = makeDoc('file:///types.h', `enum class Mode { Idle };
+enum class Color { Red };
+`);
+  const mainSource = `#include "types.h"
+Mode current = Mode::Idle;
+// filler 1
+// filler 2
+// filler 3
+Color tint = Color::Red;
+`;
+  let ready = true;
+  const state = host(
+    mainSource,
+    (document, position) => {
+      const word = document.getText().slice(document.offsetAt(position)).match(/^\w+/)[0];
+      return document.ranges(word).map(range => ({ range }));
+    },
+    (document, position) => {
+      if (!ready) return [];
+      const word = document.getText().slice(document.offsetAt(position)).match(/^\w+/)[0];
+      const match = typesHeader.ranges(word)[0];
+      return match ? [{ uri: typesHeader.uri, range: match }] : [];
+    },
+    {
+      uri: 'file:///main.cpp',
+      headers: { 'file:///types.h': typesHeader },
+      visibleRanges: [new Range({ line: 0, character: 0 }, { line: 2, character: 80 })],
+    },
+  );
+  const subscription = registerEnumTypeHighlighting(state.vscode, enumColor, enumMemberColor);
+  t.after(() => subscription.dispose());
+  await until(() => state.marked().length === 2);
+  assert.deepEqual(state.marked(), ['Mode', 'Mode']);
+  assert.equal(state.definitionCalls.length, 1, 'Offscreen Color is not probed before scrolling into view');
+
+  // Transient miss on edit retains confirmed cross-file Mode colors until diagnostics recover.
+  ready = false;
+  const beforeMiss = state.history.length;
+  state.emit('text', state.document.edit(0, 0, '// top\n'));
+  await delay(350);
+  assert.deepEqual(state.marked(), ['Mode', 'Mode']);
+  assert.ok(state.history.slice(beforeMiss).every(words => words.length === 2));
+
+  // Scrolling Color into view after IntelliSense recovers colors Color too.
+  ready = true;
+  state.editor.visibleRanges = [new Range({ line: 0, character: 0 }, { line: 8, character: 80 })];
+  state.emit('diagnostics', { uris: [state.document.uri] });
+  await until(() => state.marked().length === 4);
+  assert.deepEqual(state.marked(), ['Mode', 'Mode', 'Color', 'Color']);
 });
