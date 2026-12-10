@@ -39,7 +39,9 @@ Vim Visual 模式额外绘制的当前字符矩形，也使用相同渐变、背
 
 若代码光晕正常但光标变色和拖尾同时消失，先运行 **Customize Imports: 启用或更新界面特效**。主题的启用命令不会注册本插件；正常启用后，`vscode_custom_css.imports` 应包含扩展存储目录中的 `effects.js`。光标变色需要 `customizeImports.interfaceStyles`，拖尾需要 `customizeImports.cursorTrail`，两项默认均为 `true`。
 
-本目录执行 `npm run package`，或从仓库根目录执行 `python scripts/package_vsix.py vscode-ui-effects`，生成 `dist/customize-imports-effects-0.1.14.vsix`。
+本目录执行 `npm run package`，或从仓库根目录执行 `python scripts/package_vsix.py vscode-ui-effects`，生成 `dist/customize-imports-effects-0.1.15.vsix`。
+
+`0.1.15` 保持光标流光、拖尾与 Vim 光标视觉效果不变，大幅优化渲染性能：将 `--customize-imports-cursor-gradient` 从 `.monaco-workbench` 根节点下沉到 `.cursor` 及 Vim 字符光标叶子节点直接更新，消除 30fps 全工作台样式重算；`getFrame()` 改为纯计算并使用按帧间隔调度；拖尾画布改为脏区局部清除并在无可见拖尾或滚动时立即隐藏，修复滚动后空转绘制 4K 画布的问题；移除 Vim 光标检测在每次 `keydown` 下的同步样式表全扫。
 
 `0.1.14` 将原生光标与 Vim 字符光标的渐变拉长，让内部只呈现相邻色相的连续过渡，减轻分层；保留完整拖尾渐变、流光周期和其他高亮配色。
 

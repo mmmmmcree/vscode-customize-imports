@@ -54,7 +54,9 @@ python scripts/build_theme.py
 python ../scripts/package_vsix.py .
 ```
 
-安装产物为 `dist/dark2026-one-dark-pro-1.2.28.vsix`。直接打包和安装不要求本机有 One Dark Pro 扩展；重新生成配色时才需要。
+安装产物为 `dist/dark2026-one-dark-pro-1.2.29.vsix`。直接打包和安装不要求本机有 One Dark Pro 扩展；重新生成配色时才需要。
+
+`1.2.29` 保持语法渐变、光晕与调试底栏视觉效果不变，优化大型工作区及左右 Diff 滚动性能：修复滚动移出 `.view-line` 时触发整块 `.view-lines` 重新扫描的问题；将连续渐变拼接的 `getBoundingClientRect()` 批量延后至独立动画帧，消除滚动时的逐行强制同步重排并缓存渐变字符串；拆分静态基础 `<style>` 与动态光晕 `<style>`，在滚动时延后频次统计并在配色未变化时跳过重建；将调试底栏流光动画改为 GPU 合成层的 `transform` 位移。
 
 `1.2.28` 参考 Woodfish Theme 为代码与粘性滚动加入基于 OKLCH 的语法渐变引擎（`dark2026OneDarkPro.syntaxGradient`）以及字符串彩虹渐变色（`dark2026OneDarkPro.stringRainbow`）：支持 Monaco 拆分长 token 的连续渐变拼接、兼容本扩展的 C++ `ced-*` 补充着色并跳过外部背景装饰/幽灵提示、保留 Emoji 原色，切换主题或停用时自动清理；同时修复类模板内枚举在 cpptools 1.35.6 中引用配色回退的问题（如 `StateFlag::eNone`），借助转到定义与引用高亮补全类模板枚举类型与成员同文件引用配色。
 

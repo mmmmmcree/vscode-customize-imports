@@ -11,8 +11,10 @@
   const removers = [];
   let disposed = false;
   let timer;
+  let debounceTimer;
   let observer;
   let selectors = '';
+  let blockSelector = '';
 
   function findVimCursors(rules) {
     const blocks = new Map();
@@ -41,22 +43,27 @@
     return [...blocks].filter(([key]) => darkText.has(key) && lightText.has(key));
   }
 
+  function isIgnoredStyleNode(node) {
+    const id = node?.id || '';
+    return node === style || id === 'codiconStyles' || id.startsWith('customize-imports-') || id.startsWith('dark2026-');
+  }
+
   function refresh() {
+    debounceTimer = undefined;
     if (disposed || document.hidden || !document.hasFocus()) return;
     const seen = new Set();
     const matches = new Map();
-    const now = performance.now();
     for (const sheet of document.styleSheets) {
-      // Editor decorations live in inline sheets. Never inspect external sheets.
-      if (sheet === style.sheet || sheet.href) continue;
+      // Editor decorations live in inline sheets. Never inspect external or known static sheets.
+      if (sheet === style.sheet || sheet.href || isIgnoredStyleNode(sheet.ownerNode)) continue;
       let rules;
       try { rules = sheet.cssRules; } catch { continue; }
       if (!rules) continue;
       seen.add(sheet);
       let cached = sheets.get(sheet);
       if (!cached || cached.length !== rules.length || cached.first !== rules[0]
-          || cached.last !== rules[rules.length - 1] || now - cached.checkedAt >= 2000) {
-        cached = { length: rules.length, first: rules[0], last: rules[rules.length - 1], checkedAt: now, matches: findVimCursors(rules) };
+          || cached.last !== rules[rules.length - 1]) {
+        cached = { length: rules.length, first: rules[0], last: rules[rules.length - 1], matches: findVimCursors(rules) };
         sheets.set(sheet, cached);
       }
       for (const [key, block] of cached.matches) matches.set(key, block);
@@ -65,6 +72,7 @@
     const key = [...matches.keys()].sort().join(',');
     if (key === selectors) return;
     selectors = key;
+    blockSelector = [...matches.values()].map(block => `.monaco-editor .${block}`).join(', ');
     style.textContent = [...matches].map(([name, block]) => `
       .monaco-workbench .monaco-editor .${block} {
         background: var(--customize-imports-cursor-gradient) !important;
@@ -81,6 +89,11 @@
     `).join('\n');
   }
 
+  function scheduleRefresh(delay = 150) {
+    if (disposed || debounceTimer !== undefined) return;
+    debounceTimer = setTimeout(refresh, delay);
+  }
+
   function listen(target, event, handler, options) {
     target.addEventListener(event, handler, options);
     removers.push(() => target.removeEventListener(event, handler, options));
@@ -89,24 +102,30 @@
     if (disposed) return;
     document.head.appendChild(style);
     refresh();
-    // CSSOM insertRule does not emit DOM mutations; polling also handles Vim
-    // activation, theme changes and extension-host restarts. Stable sheets are cached.
-    timer = setInterval(refresh, 500);
-    observer = new MutationObserver(refresh);
+    // CSSOM insertRule does not emit DOM mutations; low-frequency polling handles
+    // Vim activation, theme changes and extension-host restarts. Stable sheets are cached.
+    timer = setInterval(refresh, 2000);
+    observer = new MutationObserver(records => {
+      if (records.some(record => !isIgnoredStyleNode(record.target) && !isIgnoredStyleNode(record.target?.parentElement))) {
+        scheduleRefresh(100);
+      }
+    });
     observer.observe(document.head, { childList: true, subtree: true, characterData: true });
-    listen(window, 'focus', refresh);
-    listen(document, 'visibilitychange', refresh);
-    listen(document, 'keydown', refresh, true);
+    listen(window, 'focus', () => scheduleRefresh(50));
+    listen(document, 'visibilitychange', () => scheduleRefresh(50));
   }
   const api = {
+    getBlockSelector: () => blockSelector,
     getStats: () => ({ decorations: selectors ? selectors.split(',').length : 0, disposed }),
     dispose() {
       disposed = true;
       clearInterval(timer);
+      clearTimeout(debounceTimer);
       observer?.disconnect();
       removers.splice(0).forEach(remove => remove());
       sheets.clear();
       selectors = '';
+      blockSelector = '';
       style.remove();
       if (window.vscodeVimCursorEffects === api) delete window.vscodeVimCursorEffects;
     },

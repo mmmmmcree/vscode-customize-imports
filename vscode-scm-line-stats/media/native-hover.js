@@ -212,6 +212,7 @@
 
     function hide() {
       loadSequence++;
+      observer.disconnect();
       clearTimeout(folderTimer);
       clearTimeout(reanchorTimer);
       reanchorTimer = undefined;
@@ -261,6 +262,10 @@
       owner.setAttribute('aria-describedby', [existing, card.id].filter(Boolean).join(' '));
       position();
       scheduleFolderRefresh();
+      const scope = owner.closest?.('.pane-body, .part.sidebar') || document.body;
+      if (scope) {
+        observer.observe(scope, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-tooltip', 'aria-label'] });
+      }
     }
 
     function targetFor(event) {
@@ -322,9 +327,10 @@
         reanchorTimer = setTimeout(refreshAnchor, 50);
       }
     });
-    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-tooltip', 'aria-label'] });
     listen(document, 'pointerover', over, true);
-    listen(document, 'pointermove', over, true);
+    listen(document, 'pointermove', event => {
+      pointer = { x: event.clientX, y: event.clientY };
+    }, { capture: true, passive: true });
     listen(document, 'pointerout', out, true);
     listen(document, 'focusin', event => {
       if (!keyboardNavigation) return;

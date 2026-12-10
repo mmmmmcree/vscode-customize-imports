@@ -606,6 +606,72 @@ test('synthwave84.js integrates scanColors, C++ ced safety filtering, theme swit
     sandbox.dark2026Synthwave.dispose();
     assert.equal(sandbox.dark2026Synthwave, undefined);
     assert.equal(createdStyles[0].removed, true);
+    assert.equal(createdStyles[1].removed, true);
     resolve();
   }, 20));
+});
+
+test('createGradientEngine avoids forced layout during writes and skips full rescan when a view-line is removed', () => {
+  const body = new FakeElement('body');
+  const workbench = new FakeElement('div', 'monaco-workbench');
+  workbench.style.setProperty('--vscode-editor-background', DARK_BG);
+  workbench.style.setProperty('--vscode-editor-foreground', ONE_DARK_FG);
+  const editor = new FakeElement('div', 'monaco-editor');
+  const viewLines = new FakeElement('div', 'view-lines');
+  const line1 = new FakeElement('div', 'view-line');
+  const wrap1 = new FakeElement('span');
+  let rectReads = 0;
+  const partA = new FakeElement('span', 'mtk4', { text: '"hello ', rect: { left: 0, right: 50, top: 10, bottom: 30 } });
+  const partB = new FakeElement('span', 'mtk4', { text: 'world"', rect: { left: 50, right: 100, top: 10, bottom: 30 } });
+  partA.getBoundingClientRect = () => { rectReads++; return partA._rect; };
+  partB.getBoundingClientRect = () => { rectReads++; return partB._rect; };
+  wrap1.append(partA, partB);
+  line1.append(wrap1);
+  viewLines.append(line1);
+  editor.append(viewLines);
+  workbench.append(editor);
+  body.append(workbench);
+
+  const observers = [];
+  class FakeMutationObserver {
+    constructor(cb) { this.cb = cb; this.target = null; observers.push(this); }
+    observe(target) { this.target = target; }
+    disconnect() {}
+  }
+  const frames = [];
+  const fakeDoc = {
+    body, documentElement: body,
+    querySelector: s => body.querySelector(s),
+    querySelectorAll: s => body.querySelectorAll(s),
+  };
+  const fakeWin = {
+    MutationObserver: FakeMutationObserver,
+    requestAnimationFrame: cb => { frames.push(cb); return frames.length; },
+    cancelAnimationFrame: () => {},
+    getComputedStyle: el => el.style,
+  };
+  const classColors = new Map([['mtk4', '#98c379']]);
+  const engine = gradient.createGradientEngine({ document: fakeDoc, window: fakeWin, stringRainbow: true });
+  engine.start({ classColors, safeCedClasses: new Set() });
+
+  // Frame 1: token write pass must NOT read layout rects synchronously.
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.equal(rectReads, 0, 'write frame must not force synchronous getBoundingClientRect');
+  assert.equal(partA.getAttribute(gradient.TOKEN_ATTR), 'true');
+
+  // Frame 2: deferred link pass reads rects once cleanly and links the run.
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.equal(rectReads, 2);
+  assert.equal(partA.style.getPropertyValue(gradient.VARS.size), '100px 100%');
+  assert.equal(partB.style.getPropertyValue(gradient.VARS.position), '-50px 0');
+
+  // Removing a whole .view-line from .view-lines during scroll must NOT re-queue remaining tokens.
+  const viewLinesObs = observers.find(o => o.target === viewLines);
+  assert.ok(viewLinesObs);
+  const removedLine = new FakeElement('div', 'view-line');
+  viewLinesObs.cb([{ type: 'childList', target: viewLines, addedNodes: [], removedNodes: [removedLine] }]);
+  assert.equal(frames.length, 0, 'scrolling out a view-line must not schedule a full-viewport rescan');
+  engine.dispose();
 });

@@ -508,11 +508,17 @@
 
   function linkGradientRuns(parent, keyOf) {
     const { runs, singles } = collectRuns(parent, keyOf);
+    // Read every bounding box BEFORE any style writes (including clearing singles)
+    // so standalone calls never interleave writes and reads.
+    const measured = runs.length > 0
+      ? runs.map(run => run.map(token => token.getBoundingClientRect()))
+      : null;
     for (const token of singles) clearRunVariables(token);
-    if (runs.length === 0) return;
+    if (!measured) return;
+    applyMeasuredRuns(runs, measured);
+  }
 
-    // Read every bounding box first, then write, to avoid forced layout thrashing.
-    const measured = runs.map(run => run.map(token => token.getBoundingClientRect()));
+  function applyMeasuredRuns(runs, measured) {
     runs.forEach((run, index) => {
       const rects = measured[index];
       const top = rects[0].top;
@@ -526,9 +532,15 @@
         run.forEach(clearRunVariables);
         return;
       }
+      const sizeValue = `${formatPx(width)} 100%`;
       run.forEach((token, position) => {
-        token.style.setProperty(VARS.size, `${formatPx(width)} 100%`);
-        token.style.setProperty(VARS.position, `${formatPx(left - rects[position].left)} 0`);
+        const posValue = `${formatPx(left - rects[position].left)} 0`;
+        if (token.style.getPropertyValue(VARS.size) !== sizeValue) {
+          token.style.setProperty(VARS.size, sizeValue);
+        }
+        if (token.style.getPropertyValue(VARS.position) !== posValue) {
+          token.style.setProperty(VARS.position, posValue);
+        }
       });
     });
   }
@@ -709,6 +721,7 @@
     };
 
     const pendingTokens = new Set();
+    const pendingLinkParents = new Set();
     const tokenState = new WeakMap();
     const colorCache = new Map();
     const viewLineObservers = new Map();
@@ -718,6 +731,7 @@
     let running = false;
     let disposed = false;
     let frameId = 0;
+    let linkFrameId = 0;
     let profileRefreshTimer = null;
     let hasTokenPalette = false;
     let profileVersion = 0;
@@ -818,6 +832,11 @@
         foreground: context.foreground,
         stringRainbow: params.stringRainbow,
       });
+      if (derived) {
+        derived.stopsCss = formatGradientStops(derived.stops);
+        derived.angleCss = derived.angle === null ? 'initial' : `${derived.angle}deg`;
+        derived.runKey = `${derived.base}|${derived.kind}`;
+      }
       colorCache.set(key, derived);
       return derived;
     }
@@ -826,6 +845,33 @@
       if (!element || element.getAttribute?.(TOKEN_ATTR) !== 'true') return null;
       const state = tokenState.get(element);
       return state && state.profileVersion === profileVersion ? state.runKey : null;
+    }
+
+    function flushLinks() {
+      linkFrameId = 0;
+      if (!running || disposed || pendingLinkParents.size === 0) return;
+      const allSingles = [];
+      const allRuns = [];
+      for (const parent of pendingLinkParents) {
+        if (!parent.isConnected) continue;
+        const { runs, singles } = collectRuns(parent, runKey);
+        for (const s of singles) allSingles.push(s);
+        for (const r of runs) allRuns.push(r);
+      }
+      pendingLinkParents.clear();
+      // Batch ALL getBoundingClientRect() reads across every modified line in one
+      // clean frame (after browser layout) BEFORE writing any run CSS variables.
+      const measured = allRuns.length > 0
+        ? allRuns.map(run => run.map(token => token.getBoundingClientRect()))
+        : null;
+      for (const token of allSingles) clearRunVariables(token);
+      if (measured) applyMeasuredRuns(allRuns, measured);
+    }
+
+    function scheduleLinkFlush() {
+      if (linkFrameId === 0 && pendingLinkParents.size > 0 && running && !disposed) {
+        linkFrameId = requestFrame(flushLinks);
+      }
     }
 
     function flushTokens() {
@@ -849,13 +895,11 @@
         if (++processed >= maxTokensPerFrame) break;
       }
 
-      const touchedParents = new Set();
-
-      // Phase 2: apply style writes and emoji highlights.
+      // Phase 2: apply style writes and emoji highlights (pure write pass, zero layout reads).
       for (const token of rejected) {
         if (token.hasAttribute(TOKEN_ATTR)) {
           clearTokenMark(token);
-          if (token.parentElement) touchedParents.add(token.parentElement);
+          if (token.parentElement) pendingLinkParents.add(token.parentElement);
         }
         emoji.clearToken(token);
         tokenState.delete(token);
@@ -871,7 +915,6 @@
           && previous.punctuation === punctuation
         ) {
           emoji.syncToken(token);
-          if (token.parentElement) touchedParents.add(token.parentElement);
           continue;
         }
         const colors = deriveCached(cssColor, punctuation);
@@ -879,12 +922,12 @@
           clearTokenMark(token);
           emoji.clearToken(token);
           tokenState.delete(token);
-          if (token.parentElement) touchedParents.add(token.parentElement);
+          if (token.parentElement) pendingLinkParents.add(token.parentElement);
           continue;
         }
 
-        token.style.setProperty(VARS.stops, formatGradientStops(colors.stops));
-        token.style.setProperty(VARS.angle, colors.angle === null ? 'initial' : `${colors.angle}deg`);
+        token.style.setProperty(VARS.stops, colors.stopsCss);
+        token.style.setProperty(VARS.angle, colors.angleCss);
         token.setAttribute(TOKEN_ATTR, 'true');
         if (colors.rainbowString) token.setAttribute(RAINBOW_STRING_ATTR, 'true');
         else token.removeAttribute(RAINBOW_STRING_ATTR);
@@ -894,15 +937,14 @@
           profileVersion,
           cssColor,
           punctuation,
-          runKey: `${colors.base}|${colors.kind}`,
+          runKey: colors.runKey,
         });
-        if (token.parentElement) touchedParents.add(token.parentElement);
+        if (token.parentElement) pendingLinkParents.add(token.parentElement);
       }
 
-      // Phase 3: link split adjacent spans into continuous gradients (reads rects first, then writes).
-      for (const parent of touchedParents) {
-        if (parent.isConnected) linkGradientRuns(parent, runKey);
-      }
+      // Phase 3: defer run-linking rect measurements to the next animation frame
+      // so Phase 2 writes never trigger forced synchronous layout during scrolling.
+      scheduleLinkFlush();
       emoji.prune();
 
       if (pendingTokens.size > 0 && running && !disposed) {
@@ -940,8 +982,12 @@
           }
           for (const added of record.addedNodes) queueFromNode(added);
           // Removing a span inside a line can split or merge remaining adjacent runs.
-          if (record.removedNodes && record.removedNodes.length > 0 && record.target?.nodeType === 1) {
-            queueFromNode(record.target);
+          // Do NOT re-scan the entire .view-lines / .sticky-widget-lines container when
+          // Monaco scrolls out whole .view-line elements!
+          if (record.removedNodes && record.removedNodes.length > 0
+              && record.target?.nodeType === 1 && record.target !== rootEl) {
+            pendingLinkParents.add(record.target);
+            scheduleLinkFlush();
           }
         }
       });
@@ -973,7 +1019,13 @@
 
     function discoverRoots(node) {
       if (!node || node.nodeType !== 1) return;
+      // Fast-reject spans and individual view-lines added during editor scrolling;
+      // a .view-lines or .sticky-widget-lines container never lives inside them.
+      if (node.tagName === 'SPAN') return;
+      if (typeof node.className === 'string' && node.className.includes('view-line')
+          && !node.className.includes('view-lines')) return;
       if (node.matches?.(rootSelector)) attachRoot(node);
+      if (node.childNodes && node.childNodes.length === 0) return;
       if (typeof node.querySelectorAll === 'function') {
         for (const found of node.querySelectorAll(rootSelector)) attachRoot(found);
       }
@@ -1024,6 +1076,7 @@
       for (const observer of viewLineObservers.values()) observer.disconnect();
       viewLineObservers.clear();
       pendingTokens.clear();
+      pendingLinkParents.clear();
       if (profileRefreshTimer !== null) {
         clearTimeout(profileRefreshTimer);
         profileRefreshTimer = null;
@@ -1031,6 +1084,10 @@
       if (frameId !== 0) {
         cancelFrame(frameId);
         frameId = 0;
+      }
+      if (linkFrameId !== 0) {
+        cancelFrame(linkFrameId);
+        linkFrameId = 0;
       }
       hasTokenPalette = false;
       clearGradientMarks(doc);

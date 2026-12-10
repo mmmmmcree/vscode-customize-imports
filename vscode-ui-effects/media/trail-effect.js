@@ -4,7 +4,7 @@
  *   - Catmull-Rom→Bezier 平滑 + 单次描边与低强度 shadowBlur 泛光
  *   - 物理基于固定步长：任意刷新率手感一致，高刷下拖尾不会瞬间收尾
  *   - 烟雾只从链尾尖喷发，浓度随光标速度提升，绝不出现在拖尾中段
- *   - 视口级 fixed canvas
+ *   - 视口级 fixed canvas（脏区局部清除 + 空闲自动隐藏，避免 4K 全屏空转合成）
  *
  * 与 vscode-custom.css 的一致性约束：
  *   cursor-color-flow.js     ↔ 光标与拖尾共用同一时间帧和七色亮粉 neon 色板
@@ -19,7 +19,7 @@
   const CONFIG = {
     TRAIL_LENGTH: 24,                  // 链粒子数（拖尾长度旋钮之一：越多越长）
     STYLE: 'block',                    // 'block' | 'line'
-    CURSOR_POLLING_MS: 150,            // 轮询 .cursor 节点出现/消失
+    CURSOR_POLLING_MS: 250,            // 轮询 .cursor 节点出现/消失（滚动时跳过）
 
     // 帧率解耦（固定步长：物理恒以 PHYSICS_FPS 步进，渲染跟显示器 → 任意刷新率手感一致）
     PHYSICS_FPS: 60,                   // 链松弛步进频率。60 = 还原 trail-effect2 在 60fps 下的手感
@@ -148,6 +148,7 @@
       lastCursor.x = x; lastCursor.y = y;
       idleSeconds = 0;
       physicsAccum = 0;
+      cursorSpeed = 0;
       lastTailX = x; lastTailY = y;       // 尾尖归位，避免重种子被当成位移喷烟
     }
 
@@ -156,9 +157,10 @@
       const x = rawX + sizeX / 2;
       const y = rawY + sizeY / 2;
       cursor.x = x; cursor.y = y;
-      // 仅在几乎不可见时重种子（首次 / 已淡出），此时 reset 无视觉断裂；
+      // 仅在首次或已淡出时重种子，此时 reset 无视觉断裂；
       // 不做距离阈值：让链自然把粒子从旧位置拖到新位置 → Home/End/远点击都"扫过去"
       if (!initted || globalAlpha < 0.05) seedAt(x, y);
+      else idleSeconds = 0;
     }
 
     /** 强制吸附（无视阈值）：滚动时不让光带追赶被滚动条带走的假位移。 */
@@ -166,6 +168,7 @@
       cursor.x = rawX + sizeX / 2;
       cursor.y = rawY + sizeY / 2;
       seedAt(cursor.x, cursor.y);
+      globalAlpha = 1;
     }
 
     /** 一步固定步长的链松弛（与 trail-effect2 逐帧等价：x += (next-cur)*LERP）。 */
@@ -279,6 +282,20 @@
       });
     }
 
+    function hasActiveTrail() {
+      const visX = sizeX * CONFIG.CURSOR_VISUAL_X_SCALE;
+      const visY = sizeY * CONFIG.CURSOR_VISUAL_Y_SCALE;
+      const ref = Math.max(visX, visY);
+      const tail = particles[N - 1];
+      const head = particles[0];
+      // Once the chain has collapsed below the visible length threshold and the
+      // head has reached the cursor, drawTrailGlow draws nothing; stop animating.
+      const span = Math.hypot(tail.x - head.x, tail.y - head.y);
+      if (span > ref * 0.5) return true;
+      return Math.hypot(cursor.x - head.x, cursor.y - head.y) > 0.5
+        || Math.hypot(cursor.x - tail.x, cursor.y - tail.y) > ref * 0.5;
+    }
+
     return {
       move, setImmediate, updateCursorSize, tickPhysics,
       get particles() { return particles; },
@@ -287,25 +304,74 @@
       get sizeX() { return sizeX; },
       get sizeY() { return sizeY; },
       get globalAlpha() { return globalAlpha; },
-      // 烟雾可能在 trail idle 淡出后仍存活，需一并计入 visible
-      get visible() { return initted && (globalAlpha > 0.001 || (SMOKE && smokes.length > 0)); },
+      // 仅在实际需要绘制拖尾或仍有烟雾存活时保持可见，避免静止/滚动后空转 1.5s。
+      get visible() {
+        return initted && ((globalAlpha > 0.001 && hasActiveTrail()) || (SMOKE && smokes.length > 0));
+      },
     };
   }
 
-  /* --------------------------- TrailScene（共享 canvas；shadowBlur 贴边泛光） --------------------------- */
+  /* --------------------------- TrailScene（共享 canvas；脏区清除 + 空闲隐藏） --------------------------- */
 
   function createTrailScene(canvas) {
     const ctx = canvas.getContext('2d');
     let width = 0, height = 0;
+    let dirty = null;
+    let nextDirty = null;
+    let shown = false;
+
+    function setShown(visible) {
+      if (shown === visible) return;
+      shown = visible;
+      canvas.style.visibility = visible ? 'visible' : 'hidden';
+    }
+
+    function expandDirty(minX, minY, maxX, maxY) {
+      const x0 = Math.max(0, Math.floor(minX));
+      const y0 = Math.max(0, Math.floor(minY));
+      const x1 = Math.min(width, Math.ceil(maxX));
+      const y1 = Math.min(height, Math.ceil(maxY));
+      if (x1 <= x0 || y1 <= y0) return;
+      if (!nextDirty) nextDirty = { x0, y0, x1, y1 };
+      else {
+        if (x0 < nextDirty.x0) nextDirty.x0 = x0;
+        if (y0 < nextDirty.y0) nextDirty.y0 = y0;
+        if (x1 > nextDirty.x1) nextDirty.x1 = x1;
+        if (y1 > nextDirty.y1) nextDirty.y1 = y1;
+      }
+    }
 
     function updateSize(w, h) {
       width = w; height = h;
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      dirty = null;
+      nextDirty = null;
     }
+
+    function clearDirty() {
+      if (dirty) {
+        ctx.clearRect(dirty.x0, dirty.y0, dirty.x1 - dirty.x0, dirty.y1 - dirty.y0);
+        dirty = null;
+      }
+    }
+
     function clear() {
-      ctx.clearRect(0, 0, width, height);
+      if (dirty) clearDirty();
+      nextDirty = null;
+      setShown(false);
+    }
+
+    function beginFrame() {
+      clearDirty();
+      nextDirty = null;
+    }
+
+    function endFrame() {
+      dirty = nextDirty;
+      nextDirty = null;
+      setShown(dirty !== null);
     }
 
     /* ---- 路径 / 几何（中心线 Catmull-Rom→Bezier；y 方向按 yScale 压缩以配合各向异性笔刷） ----
@@ -389,11 +455,16 @@
     function drawSmokeShapes(targetCtx, model) {
       const smokes = model.smokes;
       const color = colorFrame.tail;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (let i = 0; i < smokes.length; i++) {
         const s = smokes[i];
         const t = s.age / s.life;
         const alpha = (1 - t) * s.peak;
         const r = s.baseR * (1 + t * CONFIG.SMOKE_GROWTH);
+        if (s.x - r < minX) minX = s.x - r;
+        if (s.y - r < minY) minY = s.y - r;
+        if (s.x + r > maxX) maxX = s.x + r;
+        if (s.y + r > maxY) maxY = s.y + r;
         const grad = targetCtx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
         grad.addColorStop(0, rgba(color, alpha));
         grad.addColorStop(1, rgba(color, 0));
@@ -402,6 +473,7 @@
         targetCtx.arc(s.x, s.y, r, 0, Math.PI * 2);
         targetCtx.fill();
       }
+      if (smokes.length > 0) expandDirty(minX - 2, minY - 2, maxX + 2, maxY + 2);
     }
 
     /* ---- 本体和低强度泛光只描边一次，避免多遍叠亮半透明区域。 ---- */
@@ -425,6 +497,20 @@
       ctx.shadowBlur = CONFIG.GLOW_BLUR_PX;
       paintTrail(ctx, model, grad, yScale, lineWidth, head);
       ctx.restore();
+
+      // Track bounding box of the painted trail + glow blur for targeted clearing.
+      let minX = head.tipX, maxX = head.tipX;
+      let minY = head.tipY * yScale, maxY = minY;
+      for (let i = 0; i < N; i++) {
+        const px = p[i].x, py = p[i].y;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+      const padX = lineWidth + CONFIG.GLOW_BLUR_PX * 3 + 6;
+      const padY = lineWidth * yScale + CONFIG.GLOW_BLUR_PX * 3 + 6;
+      expandDirty(minX - padX, minY - padY, maxX + padX, maxY + padY);
     }
 
     function drawTrailGlowSmoke(model) {
@@ -442,6 +528,8 @@
 
     return {
       updateSize,
+      beginFrame,
+      endFrame,
       clear,
       drawTrail: SMOKE ? drawTrailGlowSmoke : drawTrailGlow,
     };
@@ -457,6 +545,7 @@
   let isScrolling = false;
   let scrollResetTimeout = null;
   let scanTimer = null;
+  let paceTimer = null;
   let isFocused = document.hasFocus();
   let rafId = null;
   const minFrameMs = 1000 / CONFIG.MAX_FPS;
@@ -469,20 +558,22 @@
 
   function syncCursor(data) {
     const { target, model } = data;
-    const cs = getComputedStyle(target);
-    if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') return false;
+    if (!target.isConnected) return false;
+    // Fast-path inline style checks avoid getComputedStyle on hidden cursors.
+    const st = target.style;
+    if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') return false;
     const rect = target.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0 || (rect.left === data.lastX && rect.top === data.lastY)) return false;
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    if (rect.left === data.lastX && rect.top === data.lastY) return false;
     model.updateCursorSize(rect.width, rect.height);
     if (isScrolling) model.setImmediate(rect.left, rect.top);
     else model.move(rect.left, rect.top);
     data.lastX = rect.left; data.lastY = rect.top;
-    return true;
+    return !isScrolling;
   }
 
   function scanCursors() {
-    if (disposed || !isFocused || document.hidden || reducedMotion.matches) return;
-    syncPalette();
+    if (disposed || !isFocused || document.hidden || reducedMotion.matches || isScrolling) return;
     const seen = new Set();
     let changed = false;
     for (const target of document.querySelectorAll('.monaco-editor .cursor')) {
@@ -496,68 +587,115 @@
     if (!trails.size) { stopAnimation(); scene?.clear(); }
   }
 
+  function scheduleNextFrame(nowMs) {
+    if (disposed || !isFocused || document.hidden || reducedMotion.matches || !scene) return;
+    if (rafId !== null || paceTimer !== null) return;
+    const remaining = lastDrawMs ? minFrameMs - (nowMs - lastDrawMs) : 0;
+    if (remaining > 4) {
+      paceTimer = setTimeout(() => {
+        paceTimer = null;
+        if (!disposed && isFocused && !document.hidden && !reducedMotion.matches && rafId === null) {
+          rafId = requestAnimationFrame(animate);
+        }
+      }, remaining - 2);
+    } else {
+      rafId = requestAnimationFrame(animate);
+    }
+  }
+
   function animate(nowMs) {
     rafId = null;
     if (disposed || !isFocused || document.hidden || reducedMotion.matches || !scene) return;
-    if (lastDrawMs && nowMs - lastDrawMs < minFrameMs) { rafId = requestAnimationFrame(animate); return; }
+    if (lastDrawMs && nowMs - lastDrawMs < minFrameMs * 0.9) {
+      scheduleNextFrame(nowMs);
+      return;
+    }
     const dt = lastTimeMs ? Math.min((nowMs - lastTimeMs) / 1000, 0.25) : 0;
     lastTimeMs = nowMs; lastDrawMs = nowMs;
-    syncPalette();
     let anyVisible = false;
     for (const data of trails.values()) {
       syncCursor(data);
       data.model.tickPhysics(dt);
       if (data.model.visible) anyVisible = true;
     }
-    scene.clear();
-    if (!anyVisible) return;
+    if (!anyVisible) {
+      scene.clear();
+      return;
+    }
+    syncPalette();
+    scene.beginFrame();
     for (const data of trails.values()) if (data.model.visible) scene.drawTrail(data.model);
-    rafId = requestAnimationFrame(animate);
+    scene.endFrame();
+    scheduleNextFrame(performance.now());
   }
 
   function startAnimation() {
-    if (rafId === null && !disposed && isFocused && !document.hidden && !reducedMotion.matches) {
-      syncPalette();
+    if (rafId === null && paceTimer === null && !disposed && isFocused && !document.hidden && !reducedMotion.matches) {
       lastTimeMs = 0; lastDrawMs = 0;
       rafId = requestAnimationFrame(animate);
     }
   }
   function stopAnimation() {
-    if (rafId !== null) cancelAnimationFrame(rafId);
-    rafId = null; lastTimeMs = 0; lastDrawMs = 0;
+    if (paceTimer !== null) { clearTimeout(paceTimer); paceTimer = null; }
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+    lastTimeMs = 0; lastDrawMs = 0;
   }
   function updateCanvasSize() { scene?.updateSize(window.innerWidth, window.innerHeight); }
   function focusChanged() {
     isFocused = document.hasFocus();
-    if (isFocused && !document.hidden && !reducedMotion.matches) { scanCursors(); startAnimation(); }
+    if (isFocused && !document.hidden && !reducedMotion.matches) { scanCursors(); }
     else { stopAnimation(); scene?.clear(); }
   }
   function bootstrap() {
     if (disposed) return;
     canvas = document.createElement('canvas');
     canvas.id = 'customize-imports-cursor-trail';
-    Object.assign(canvas.style, { pointerEvents: 'none', position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh', zIndex: '9999' });
+    Object.assign(canvas.style, {
+      pointerEvents: 'none', position: 'fixed', top: '0', left: '0',
+      width: '100vw', height: '100vh', zIndex: '9999', visibility: 'hidden',
+    });
     document.body.appendChild(canvas);
     scene = createTrailScene(canvas);
     updateCanvasSize();
     listen(window, 'resize', updateCanvasSize);
     listen(document, 'scroll', () => {
-      isScrolling = true;
+      if (!isScrolling) {
+        isScrolling = true;
+        stopAnimation();
+        scene?.clear();
+      }
       clearTimeout(scrollResetTimeout);
-      scrollResetTimeout = setTimeout(() => { isScrolling = false; }, 100);
+      scrollResetTimeout = setTimeout(() => {
+        isScrolling = false;
+        // Snap cursor anchors silently after scrolling stops so the next real
+        // cursor movement starts cleanly without flying across the viewport.
+        for (const data of trails.values()) {
+          if (!data.target.isConnected) continue;
+          const rect = data.target.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            data.model.updateCursorSize(rect.width, rect.height);
+            data.model.setImmediate(rect.left, rect.top);
+            data.lastX = rect.left; data.lastY = rect.top;
+          }
+        }
+      }, 100);
     }, { capture: true, passive: true });
     listen(window, 'focus', focusChanged);
     listen(window, 'blur', () => { isFocused = false; stopAnimation(); scene?.clear(); });
     listen(document, 'visibilitychange', focusChanged);
     listen(reducedMotion, 'change', focusChanged);
-    listen(document, 'keydown', startAnimation, true);
-    listen(document, 'pointerup', () => { scanCursors(); startAnimation(); }, true);
+    listen(document, 'keydown', () => {
+      if (!isScrolling) startAnimation();
+    }, true);
+    listen(document, 'pointerup', () => {
+      if (!isScrolling) { scanCursors(); startAnimation(); }
+    }, true);
     scanTimer = setInterval(scanCursors, CONFIG.CURSOR_POLLING_MS);
     syncPalette();
     scanCursors();
   }
   const api = {
-    getStats: () => ({ cursors: trails.size, animating: rafId !== null, maxFPS: CONFIG.MAX_FPS, disposed,
+    getStats: () => ({ cursors: trails.size, animating: rafId !== null || paceTimer !== null, maxFPS: CONFIG.MAX_FPS, disposed,
       palette: palette.map(color => ({ ...color })), colorPhase: colorFrame.phase }),
     dispose() {
       disposed = true;

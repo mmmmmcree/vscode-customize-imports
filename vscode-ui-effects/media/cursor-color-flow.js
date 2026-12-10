@@ -14,11 +14,14 @@
   const gradientProperty = '--customize-imports-cursor-gradient';
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const removers = [];
-  let root = null, originalGradient = '', originalPriority = '';
-  let paletteKey, paletteContext, revision = 0, frame = null, lastPublished = '';
+  const styledTargets = new Set();
+  let root = null;
+  let paletteKey, paletteContext, revision = 0, frame = null;
   let accumulatedMs = 0, activeSince = null;
   let isFocused = document.hasFocus(), caretPresent = false, disposed = false;
-  let rafId = null, scanTimer = null, rootObserver = null;
+  let rafId = null, tickTimer = null, scanTimer = null, rootObserver = null;
+  let activeCarets = [];
+  let lastGradient = '';
 
   const wrap = value => ((value % 1) + 1) % 1;
   const rgb = color => `rgb(${color.r.toFixed(1)},${color.g.toFixed(1)},${color.b.toFixed(1)})`;
@@ -67,24 +70,36 @@
     });
   }
   let paletteHsl = palette.map(toHsl), spatialPalette = buildSpatialPalette(paletteHsl);
-  function restoreGradient() {
-    if (!root || !caretStyles) return;
-    if (originalGradient) root.style.setProperty(gradientProperty, originalGradient, originalPriority);
-    else root.style.removeProperty(gradientProperty);
+
+  function clearTargetGradients() {
+    for (const el of styledTargets) {
+      if (el.isConnected) el.style.removeProperty(gradientProperty);
+    }
+    styledTargets.clear();
+    lastGradient = '';
   }
+
   function syncRoot() {
     const current = document.querySelector('.monaco-workbench');
     if (current === root) return;
     rootObserver?.disconnect();
-    restoreGradient();
-    root = current; paletteKey = undefined; lastPublished = '';
-    originalGradient = root?.style.getPropertyValue(gradientProperty) || '';
-    originalPriority = root?.style.getPropertyPriority(gradientProperty) || '';
+    root = current;
+    paletteKey = undefined;
     if (root) {
-      rootObserver = new MutationObserver(refresh);
+      // Clear any stale workbench-root inline gradient left by older versions so
+      // custom property mutations never invalidate the whole workbench subtree.
+      if (root.style.getPropertyValue(gradientProperty)) {
+        root.style.removeProperty(gradientProperty);
+      }
+      rootObserver = new MutationObserver(() => {
+        syncPalette();
+        refresh();
+      });
       rootObserver.observe(root, { attributes: true, attributeFilter: ['class'] });
+      syncPalette();
     }
   }
+
   function syncPalette() {
     if (!root) return;
     const css = getComputedStyle(root);
@@ -108,14 +123,22 @@
     spatialPalette = buildSpatialPalette(paletteHsl);
     revision++;
   }
+
   function setRunning(running) {
     const now = performance.now();
     if (running && activeSince === null) activeSince = now;
     else if (!running && activeSince !== null) { accumulatedMs += now - activeSince; activeSince = null; }
   }
+
+  function elapsedMs() {
+    return accumulatedMs + (activeSince === null ? 0 : Math.max(0, performance.now() - activeSince));
+  }
+
+  // Pure frame computation with zero DOM writes so callers (e.g. trail-effect)
+  // can read colors before layout queries without triggering forced style recalc.
   function getFrame() {
     if (disposed && frame) return frame;
-    const elapsed = accumulatedMs + (activeSince === null ? 0 : Math.max(0, performance.now() - activeSince));
+    const elapsed = elapsedMs();
     const bucket = Math.floor(elapsed / frameMs), key = `${revision}:${bucket}`;
     if (frame?.key !== key) {
       const phase = wrap(bucket * frameMs / (seconds * 1000));
@@ -126,44 +149,107 @@
       frame = { key, phase, hueOffset: phase * 360, palette, stops,
         head: stops[0].color, tail: stops[stops.length - 1].color, glow: rotateHue(paletteHsl[2], phase), gradient };
     }
-    if (!disposed && caretStyles && root && lastPublished !== frame.gradient) {
-      root.style.setProperty(gradientProperty, frame.gradient);
-      lastPublished = frame.gradient;
-    }
     return frame;
   }
-  function stopAnimation() {
-    if (rafId !== null) cancelAnimationFrame(rafId);
-    rafId = null;
+
+  function collectCaretTargets() {
+    const targets = [];
+    if (!root) return targets;
+    for (const caret of root.querySelectorAll('.monaco-editor .cursor')) {
+      if (caret.style.display === 'none') continue;
+      targets.push(caret);
+    }
+    const vimSelector = window.vscodeVimCursorEffects?.getBlockSelector?.();
+    if (vimSelector) {
+      for (const el of root.querySelectorAll(vimSelector)) targets.push(el);
+    }
+    return targets;
   }
+
+  // Apply the animated gradient directly to leaf cursor elements instead of
+  // .monaco-workbench so Blink only recalculates 1-2 leaf nodes per tick.
+  function publishGradient(gradient, forceTargets) {
+    if (disposed || !caretStyles || !root) return;
+    let targets = activeCarets;
+    if (forceTargets || !targets.length || targets.some(el => !el.isConnected)) {
+      targets = collectCaretTargets();
+      activeCarets = targets;
+    } else {
+      const vimSelector = window.vscodeVimCursorEffects?.getBlockSelector?.();
+      if (vimSelector) {
+        const vimTargets = root.querySelectorAll(vimSelector);
+        if (vimTargets.length) {
+          const combined = new Set(targets);
+          for (const el of vimTargets) combined.add(el);
+          targets = [...combined];
+        }
+      }
+    }
+    if (!targets.length) return;
+    const sameGradient = gradient === lastGradient;
+    for (const el of targets) {
+      if (!sameGradient || !styledTargets.has(el)) {
+        el.style.setProperty(gradientProperty, gradient);
+        styledTargets.add(el);
+      }
+    }
+    lastGradient = gradient;
+    if (styledTargets.size > 32) {
+      for (const el of styledTargets) {
+        if (!el.isConnected) styledTargets.delete(el);
+      }
+    }
+  }
+
+  function stopAnimation() {
+    if (tickTimer !== null) { clearTimeout(tickTimer); tickTimer = null; }
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+  }
+
+  function scheduleNextTick() {
+    if (disposed || !caretStyles || !caretPresent || activeSince === null || document.hidden) return;
+    if (tickTimer !== null || rafId !== null) return;
+    const elapsed = elapsedMs();
+    const nextBucket = (Math.floor(elapsed / frameMs) + 1) * frameMs;
+    const waitMs = Math.max(4, Math.min(frameMs, nextBucket - elapsed));
+    tickTimer = setTimeout(() => {
+      tickTimer = null;
+      if (disposed || !caretStyles || !caretPresent || activeSince === null || document.hidden) return;
+      rafId = requestAnimationFrame(animate);
+    }, waitMs);
+  }
+
   function animate() {
     rafId = null;
     if (disposed || !caretStyles || !caretPresent || activeSince === null || document.hidden) return;
-    getFrame();
-    rafId = requestAnimationFrame(animate);
+    const current = getFrame();
+    publishGradient(current.gradient, false);
+    scheduleNextTick();
   }
+
   function refresh() {
     if (disposed) return;
     syncRoot();
     const reduced = reducedMotion.matches || Boolean(root?.classList.contains('monaco-reduce-motion'));
     setRunning(isFocused && !document.hidden && !reduced);
-    if (!document.hidden && isFocused) syncPalette();
     caretPresent = false;
+    activeCarets = [];
     if (caretStyles && root && activeSince !== null) {
-      for (const caret of root.querySelectorAll('.monaco-editor .cursor')) {
-        const rect = caret.getBoundingClientRect();
-        // Blink/expand transforms must not pause the shared color clock.
-        if (caret.offsetWidth > 0 && caret.offsetHeight > 0 && rect.bottom >= 0 && rect.right >= 0
-            && rect.top < innerHeight && rect.left < innerWidth) {
-          caretPresent = true; break;
-        }
+      const targets = collectCaretTargets();
+      if (targets.length > 0) {
+        activeCarets = targets;
+        caretPresent = true;
       }
     }
-    getFrame();
+    const current = getFrame();
     if (caretPresent && activeSince !== null) {
-      if (rafId === null) rafId = requestAnimationFrame(animate);
-    } else stopAnimation();
+      publishGradient(current.gradient, true);
+      scheduleNextTick();
+    } else {
+      stopAnimation();
+    }
   }
+
   function listen(target, type, listener, options) {
     target.addEventListener(type, listener, options);
     removers.push(() => target.removeEventListener(type, listener, options));
@@ -178,17 +264,19 @@
     listen(document, 'pointerup', refresh, true);
     listen(reducedMotion, 'change', refresh);
     refresh();
-    scanTimer = setInterval(refresh, 250);
+    scanTimer = setInterval(refresh, 1000);
   }
   const api = {
     getFrame,
     getStats: () => ({ phase: frame?.phase || 0, hueOffset: frame?.hueOffset || 0, gradient: frame?.gradient || '', running: activeSince !== null,
-      animating: rafId !== null, cycleSeconds: seconds, disposed }),
+      animating: rafId !== null || tickTimer !== null, cycleSeconds: seconds, targets: activeCarets.length, disposed }),
     dispose() {
       disposed = true;
       stopAnimation(); clearInterval(scanTimer); rootObserver?.disconnect();
       removers.splice(0).forEach(remove => remove());
-      restoreGradient(); root = null;
+      clearTargetGradients();
+      activeCarets = [];
+      root = null;
       if (window.vscodeCursorColorFlow === api) delete window.vscodeCursorColorFlow;
     },
   };

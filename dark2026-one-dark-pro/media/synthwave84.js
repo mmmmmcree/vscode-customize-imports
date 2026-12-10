@@ -36,12 +36,22 @@
   // Pure foreground colors used by this extension's own C++ supplementary decorations.
   const cppDecorationColors = new Set(['#7ec8b5', '#dca3c9', '#7cff6b', '#b8a9ff', '#ffc28c']);
   const colorContext = document.createElement('canvas').getContext('2d');
+  // Keep static theme CSS separate from dynamic per-class glow strengths so
+  // frequency-aware updates never force Blink to re-parse the full base stylesheet.
   const style = document.createElement('style');
   style.id = 'dark2026-synthwave';
   document.head.appendChild(style);
+  const glowStyle = document.createElement('style');
+  glowStyle.id = 'dark2026-synthwave-glow';
+  document.head.appendChild(glowStyle);
+  const baseCss = (options.css || '')
+    + `\n.dark2026-synthwave{--synthwave-overall-intensity:${intensity};--dark2026-gradient-angle:${gradientAngle}deg;}\n`;
   let disposed = false;
   let active = false;
   let timer = null;
+  let scrollTimer = null;
+  let isScrolling = false;
+  let pendingAfterScroll = false;
   let rebuild = true;
   let classRoles = new Map();
   let classColors = new Map();
@@ -49,6 +59,8 @@
   let gradientStarted = false;
   let lastCounts = {};
   let strengths = {};
+  let publishedStrengths = null;
+  let publishedRoleKey = '';
   let workbenchSeen = Boolean(document.querySelector('.monaco-workbench'));
   let statusbar = null;
   const gradientEngine = syntaxGradient
@@ -68,6 +80,18 @@
     colorContext.fillStyle = '#000000';
     colorContext.fillStyle = second;
     return normalized === colorContext.fillStyle;
+  }
+
+  function sameMap(a, b) {
+    if (a.size !== b.size) return false;
+    for (const [k, v] of a) if (b.get(k) !== v) return false;
+    return true;
+  }
+
+  function sameSet(a, b) {
+    if (a.size !== b.size) return false;
+    for (const v of a) if (!b.has(v)) return false;
+    return true;
   }
 
   function updateStatusbar(workbench, colors) {
@@ -95,6 +119,12 @@
     }
     const bgImage = (ruleStyle.backgroundImage || '').trim().toLowerCase();
     return Boolean(bgImage && !['none', 'initial', 'inherit', 'unset'].includes(bgImage));
+  }
+
+  function isOwnOrStaticStyleNode(node) {
+    const id = node?.id || '';
+    return node === style || node === glowStyle
+      || id === 'codiconStyles' || id.startsWith('customize-imports-') || id.startsWith('dark2026-');
   }
 
   function scanColors() {
@@ -127,7 +157,7 @@
     for (const sheet of document.styleSheets) {
       // Monaco emits token/decorations colors in inline sheets. The large
       // workbench stylesheet has no token palette and need not be rescanned.
-      if (sheet.ownerNode === style || sheet.href) continue;
+      if (isOwnOrStaticStyleNode(sheet.ownerNode) || sheet.href) continue;
       try { visit(sheet.cssRules); } catch { /* Ignore inaccessible external sheets. */ }
     }
     const nextSafeCed = new Set();
@@ -143,7 +173,7 @@
     const counts = Object.fromEntries(Object.keys(profiles).map(role => [role, 0]));
     let seen = 0;
     // Monaco only renders a viewport of lines. Cap work for very large/minified views.
-    for (const token of document.querySelectorAll('.monaco-editor .view-lines .view-line [class*="mtk"]')) {
+    for (const token of document.querySelectorAll('.monaco-editor .view-lines .view-line span[class*="mtk"]')) {
       if (++seen > 5000) break;
       if (!token.textContent.trim()) continue;
       const names = [...token.classList];
@@ -152,6 +182,14 @@
       if (name) counts[classRoles.get(name) || 'text']++;
     }
     return counts;
+  }
+
+  function strengthsChangedMeaningfully(next) {
+    if (!publishedStrengths) return true;
+    for (const role of Object.keys(profiles)) {
+      if (Math.abs((next[role] || 0) - (publishedStrengths[role] || 0)) >= 0.04) return true;
+    }
+    return false;
   }
 
   function update() {
@@ -171,11 +209,15 @@
       }
       return;
     }
-    const rebuilt = rebuild;
+    let paletteChanged = false;
     if (rebuild) {
-      ({ classRoles, classColors, safeCedClasses } = scanColors());
+      const scanned = scanColors();
+      paletteChanged = !sameMap(classColors, scanned.classColors)
+        || !sameSet(safeCedClasses, scanned.safeCedClasses);
+      ({ classRoles, classColors, safeCedClasses } = scanned);
       rebuild = false;
     }
+    if (style.textContent !== baseCss) style.textContent = baseCss;
     lastCounts = frequencyAware ? countRoles() : {};
     const total = Object.values(lastCounts).reduce((sum, value) => sum + value, 0);
     strengths = {};
@@ -187,44 +229,81 @@
     // Decorations override a semantic provider's generic type color. Give their
     // glow role priority too, while keeping the hue tied to currentColor.
     const ordered = [...classRoles].sort(([a], [b]) => Number(a.startsWith('ced-')) - Number(b.startsWith('ced-')));
-    const rules = ordered.map(([name, role]) =>
-      `.dark2026-synthwave .monaco-editor .view-line .${name}{--synthwave-glow-strength:${strengths[role]};}`);
-    const css = (options.css || '')
-      + `\n.dark2026-synthwave{--synthwave-overall-intensity:${intensity};--dark2026-gradient-angle:${gradientAngle}deg;}\n`
-      + rules.join('\n');
-    if (style.textContent !== css) style.textContent = css;
-    if (gradientEngine && (rebuilt || !gradientStarted)) {
+    const roleKey = ordered.map(([name, role]) => `${name}:${role}`).join(',');
+    if (roleKey !== publishedRoleKey || strengthsChangedMeaningfully(strengths)) {
+      publishedRoleKey = roleKey;
+      publishedStrengths = { ...strengths };
+      const rules = ordered.map(([name, role]) =>
+        `.dark2026-synthwave .monaco-editor .view-line .${name}{--synthwave-glow-strength:${strengths[role]};}`);
+      const glowCss = rules.join('\n');
+      if (glowStyle.textContent !== glowCss) glowStyle.textContent = glowCss;
+    }
+    if (gradientEngine && (!gradientStarted || paletteChanged)) {
       gradientStarted = true;
       gradientEngine.start({ classColors, safeCedClasses });
     }
   }
 
-  function schedule(delay = 250, colorsChanged = false) {
+  function schedule(delay = 600, colorsChanged = false) {
     if (disposed) return;
     rebuild = rebuild || colorsChanged;
+    if (isScrolling && !colorsChanged && delay > 0) {
+      pendingAfterScroll = true;
+      return;
+    }
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(update, delay);
   }
   const statusbarObserver = new MutationObserver(() => schedule(0));
   const themeObserver = new MutationObserver(records => {
-    if (records.some(record => record.target !== style && !style.contains(record.target))) schedule(0, true);
+    const relevant = records.some(record => {
+      const t = record.target;
+      return !isOwnOrStaticStyleNode(t) && !isOwnOrStaticStyleNode(t?.parentElement)
+        && !style.contains(t) && !glowStyle.contains(t);
+    });
+    if (relevant) schedule(0, true);
   });
   themeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
   const editorObserver = new MutationObserver(records => {
     if (!workbenchSeen) {
       workbenchSeen = Boolean(document.querySelector('.monaco-workbench'));
-      if (workbenchSeen) schedule(0, true);
+      if (workbenchSeen) {
+        schedule(0, true);
+        if (!frequencyAware) editorObserver.disconnect();
+      }
       return;
     }
-    if (!active) return;
-    if (frequencyAware && records.some(record => {
+    if (!active || !frequencyAware) return;
+    if (isScrolling) {
+      pendingAfterScroll = true;
+      return;
+    }
+    if (records.some(record => {
       const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
-      return target?.closest('.monaco-editor .view-lines');
-    })) schedule();
+      return target?.closest?.('.monaco-editor .view-lines');
+    })) schedule(600);
   });
-  editorObserver.observe(document.body || document.documentElement, {
-    childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'],
-  });
+  if (!workbenchSeen || frequencyAware) {
+    editorObserver.observe(document.body || document.documentElement, {
+      childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'],
+    });
+  }
+  const onScroll = () => {
+    if (!frequencyAware || !active) return;
+    isScrolling = true;
+    if (scrollTimer !== null) clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      scrollTimer = null;
+      isScrolling = false;
+      if (pendingAfterScroll) {
+        pendingAfterScroll = false;
+        schedule(250);
+      }
+    }, 200);
+  };
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  }
   const api = {
     getStats: () => ({
       active,
@@ -241,10 +320,15 @@
       gradientStarted = false;
       gradientEngine?.dispose();
       themeObserver.disconnect(); editorObserver.disconnect(); statusbarObserver.disconnect();
+      if (typeof document.removeEventListener === 'function') {
+        document.removeEventListener('scroll', onScroll, { capture: true });
+      }
       if (timer !== null) clearTimeout(timer);
+      if (scrollTimer !== null) clearTimeout(scrollTimer);
       document.querySelector('.monaco-workbench')?.classList.remove('dark2026-synthwave');
       statusbar?.classList.remove('dark2026-synthwave-debugging');
       style.remove();
+      glowStyle.remove();
       if (window.dark2026Synthwave === api) { delete window.dark2026Synthwave; delete window.dark2026SynthwaveOptions; }
     },
   };
