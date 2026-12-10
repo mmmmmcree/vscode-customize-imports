@@ -19,7 +19,7 @@
         "source.cpp entity.name.class",
         "source.cpp support.class"
       ],
-      "settings": { "foreground": "#e5c07b" }
+      "settings": { "foreground": "#e4b49e" }
     },
     {
       "name": "C++ enum types",
@@ -27,12 +27,12 @@
         "source.cpp entity.name.type.enum",
         "source.cpp support.type.enum"
       ],
-      "settings": { "foreground": "#dca3c9" }
+      "settings": { "foreground": "#70dcee" }
     },
     {
       "name": "C++ enum members",
       "scope": "source.cpp variable.other.enummember",
-      "settings": { "foreground": "#7cff6b" }
+      "settings": { "foreground": "#3eb498" }
     },
     {
       "name": "C++ type template parameters",
@@ -112,15 +112,15 @@
     {
       "name": "C++ attribute names",
       "scope": "source.cpp entity.other.attribute",
-      "settings": { "foreground": "#d19a66" }
+      "settings": { "foreground": "#dc8652" }
     }
   ],
   "semanticTokenColors": {
     "namespace:cpp": { "foreground": "#9bbde0" },
-    "class:cpp": { "foreground": "#e5c07b" },
-    "struct:cpp": { "foreground": "#e5c07b" },
-    "enum:cpp": { "foreground": "#dca3c9" },
-    "enumMember:cpp": { "foreground": "#7cff6b" },
+    "class:cpp": { "foreground": "#e4b49e" },
+    "struct:cpp": { "foreground": "#e4b49e" },
+    "enum:cpp": { "foreground": "#70dcee" },
+    "enumMember:cpp": { "foreground": "#3eb498" },
     "concept:cpp": { "foreground": "#7ec8b5" },
     "typeParameter:cpp": { "foreground": "#b8a9ff" }
   }

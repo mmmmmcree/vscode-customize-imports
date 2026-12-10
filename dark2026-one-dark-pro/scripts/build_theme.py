@@ -56,6 +56,35 @@ def find_one_dark_pro(extension_dir):
     ))
 
 
+def remap_token_colors(rules, color_map):
+    if not color_map:
+        return rules
+    remapped = []
+    for rule in rules:
+        settings = rule.get("settings")
+        if isinstance(settings, dict) and isinstance(settings.get("foreground"), str):
+            mapped = color_map.get(settings["foreground"].lower())
+            if mapped:
+                rule = {**rule, "settings": {**settings, "foreground": mapped}}
+        remapped.append(rule)
+    return remapped
+
+
+def remap_semantic_colors(rules, color_map):
+    if not color_map:
+        return rules
+    remapped = {}
+    for key, value in rules.items():
+        if isinstance(value, str):
+            remapped[key] = color_map.get(value.lower(), value)
+        elif isinstance(value, dict) and isinstance(value.get("foreground"), str):
+            mapped = color_map.get(value["foreground"].lower())
+            remapped[key] = {**value, "foreground": mapped} if mapped else value
+        else:
+            remapped[key] = value
+    return remapped
+
+
 def build(args):
     app = find_vscode_app(args.vscode_dir)
     defaults = app / "extensions" / "theme-defaults"
@@ -70,11 +99,15 @@ def build(args):
     token_overrides = []
     semantic_overrides = {}
     color_overrides = {}
+    token_color_map = {}
     for override_path in override_paths:
         overrides = read_json(override_path)
         token_overrides.extend(overrides.get("tokenColors", []))
         semantic_overrides.update(overrides.get("semanticTokenColors", {}))
         color_overrides.update(overrides.get("colors", {}))
+        token_color_map.update({
+            key.lower(): value for key, value in overrides.get("tokenColorMap", {}).items()
+        })
     colors = read_colors(defaults / dark_entry["path"])
     colors["editor.foreground"] = one["colors"]["editor.foreground"]
     for key in list(colors):
@@ -91,9 +124,11 @@ def build(args):
         "name": entry.get("id", entry["label"]),
         "type": "dark",
         "colors": colors,
-        "tokenColors": [*one["tokenColors"], *token_overrides],
+        "tokenColors": remap_token_colors([*one["tokenColors"], *token_overrides], token_color_map),
         "semanticHighlighting": one.get("semanticHighlighting", True),
-        "semanticTokenColors": {**one.get("semanticTokenColors", {}), **semantic_overrides},
+        "semanticTokenColors": remap_semantic_colors(
+            {**one.get("semanticTokenColors", {}), **semantic_overrides}, token_color_map
+        ),
     }
     license_path = next((one_dir / name for name in ("LICENSE.txt", "LICENSE", "license.txt")
                          if (one_dir / name).is_file()), None)

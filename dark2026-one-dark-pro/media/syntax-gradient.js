@@ -47,10 +47,14 @@
     '#df728c',
   ]);
 
-  // Hand-tuned overrides for One Dark Pro token colors where raw positive OKLCH hue
-  // rotation drifts into an unwanted hue (e.g. #e06c75 coral red drifting into orange).
+  // Hand-tuned overrides for token colors where raw positive OKLCH hue rotation
+  // drifts into an unwanted hue or needs deeper gradient contrast (e.g. #e06c75
+  // coral red, #e4b49e soft rose gold, #dc8652 caramel orange, #70dcee ice cyan).
   const TUNED_GRADIENTS = Object.freeze({
     '#E06C75': Object.freeze(['#e06c75', '#d93548']),
+    '#E4B49E': Object.freeze(['#e4b49e', '#e86c86']),
+    '#DC8652': Object.freeze(['#dc8652', '#ea6746']),
+    '#70DCEE': Object.freeze(['#70dcee', '#3ea8fa']),
   });
 
   const TOKEN_SELECTOR =

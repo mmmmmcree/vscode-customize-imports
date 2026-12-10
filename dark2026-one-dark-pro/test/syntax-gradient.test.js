@@ -137,8 +137,8 @@ class FakeElement {
 
 test('OKLCH gradient derivation covers Dark 2026 + One Dark Pro and C++ colors with readable contrast', () => {
   const derivedChromatic = [
-    '#d19a66', '#c678dd', '#61afef', '#56b6c2', '#e5c07b',
-    '#9bbde0', '#7ec8b5', '#dca3c9', '#7cff6b', '#b8a9ff', '#ffc28c', '#f44747',
+    '#c678dd', '#61afef', '#56b6c2',
+    '#9bbde0', '#7ec8b5', '#3eb498', '#b8a9ff', '#ffc28c', '#f44747',
   ];
   for (const hex of derivedChromatic) {
     const result = gradient.deriveTokenGradient(hex, {
@@ -159,7 +159,7 @@ test('OKLCH gradient derivation covers Dark 2026 + One Dark Pro and C++ colors w
       endOk.c >= Math.min(sourceOk.c, gamutCeiling) - 0.005,
       `Expected vivid end within sRGB gamut for ${hex}: got C=${endOk.c}`
     );
-    if (!['#f44747', '#7cff6b'].includes(hex)) {
+    if (hex !== '#f44747') {
       assert.ok(endOk.c > sourceOk.c, `Expected higher chroma for ${hex}`);
     }
     const required = Math.min(4.5, contrastOn(hex));
@@ -187,6 +187,82 @@ test('variable red #e06c75 deepens into crimson red instead of drifting toward o
   assert.ok(contrastOn(result.stops[1]) >= 3.9, `Expected readable crimson on #121314`);
 
   const faded = gradient.deriveTokenGradient('rgba(224, 108, 117, 0.5)', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+  });
+  assert.equal(faded.kind, 'tuned');
+  assert.ok(faded.stops.every(stop => stop.endsWith(', 0.5)')));
+});
+
+test('class soft rose gold #e4b49e sweeps into sunset rose instead of drifting toward yellow', () => {
+  const result = gradient.deriveTokenGradient('#e4b49e', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+    stringRainbow: true,
+  });
+  assert.equal(result.kind, 'tuned');
+  assert.equal(result.rainbowString, false);
+  assert.equal(result.angle, null);
+  assert.equal(result.stops.length, 2);
+  const startOk = oklchOf(result.stops[0]);
+  const endOk = oklchOf(result.stops[1]);
+  assert.ok(endOk.l < startOk.l - 0.1, `Expected deeper rose-gold lightness: ${startOk.l} -> ${endOk.l}`);
+  assert.ok(endOk.c > startOk.c + 0.08, `Expected vivid sunset-rose chroma boost: ${startOk.c} -> ${endOk.c}`);
+  assert.ok(endOk.h >= 4 && endOk.h <= 18, `Expected sunset-rose hue (not yellow), got ${endOk.h}`);
+  assert.ok(contrastOn(result.stops[1]) >= 6.0, `Expected readable sunset rose on #121314`);
+
+  const faded = gradient.deriveTokenGradient('rgba(228, 180, 158, 0.5)', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+  });
+  assert.equal(faded.kind, 'tuned');
+  assert.ok(faded.stops.every(stop => stop.endsWith(', 0.5)')));
+});
+
+test('literal caramel orange #dc8652 deepens into coral orange instead of drifting toward gold', () => {
+  const result = gradient.deriveTokenGradient('#dc8652', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+    stringRainbow: true,
+  });
+  assert.equal(result.kind, 'tuned');
+  assert.equal(result.rainbowString, false);
+  assert.equal(result.angle, null);
+  assert.equal(result.stops.length, 2);
+  const startOk = oklchOf(result.stops[0]);
+  const endOk = oklchOf(result.stops[1]);
+  assert.ok(endOk.l < startOk.l - 0.02, `Expected deeper orange lightness: ${startOk.l} -> ${endOk.l}`);
+  assert.ok(endOk.c > startOk.c, `Expected richer coral-orange chroma: ${startOk.c} -> ${endOk.c}`);
+  assert.ok(endOk.h >= 28 && endOk.h <= 42, `Expected deep coral-orange hue (not gold or crimson), got ${endOk.h}`);
+  assert.ok(contrastOn(result.stops[1]) >= 5.5, `Expected readable coral orange on #121314`);
+
+  const faded = gradient.deriveTokenGradient('rgba(220, 134, 82, 0.5)', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+  });
+  assert.equal(faded.kind, 'tuned');
+  assert.ok(faded.stops.every(stop => stop.endsWith(', 0.5)')));
+});
+
+test('enum type electric ice cyan #70dcee sweeps into neon azure with crisp contrast', () => {
+  const result = gradient.deriveTokenGradient('#70dcee', {
+    background: DARK_BG,
+    foreground: ONE_DARK_FG,
+    stringRainbow: true,
+  });
+  assert.equal(result.kind, 'tuned');
+  assert.equal(result.rainbowString, false);
+  assert.equal(result.angle, null);
+  assert.equal(result.stops.length, 2);
+  const startOk = oklchOf(result.stops[0]);
+  const endOk = oklchOf(result.stops[1]);
+  assert.ok(endOk.l < startOk.l - 0.08, `Expected deeper azure lightness: ${startOk.l} -> ${endOk.l}`);
+  assert.ok(endOk.c > startOk.c, `Expected richer neon-azure chroma: ${startOk.c} -> ${endOk.c}`);
+  const endHue = gradient.normalizeHue(endOk.h);
+  assert.ok(endHue >= 235 && endHue <= 255, `Expected neon-azure hue, got ${endHue}`);
+  assert.ok(contrastOn(result.stops[1]) >= 7.0, `Expected readable neon azure on #121314`);
+
+  const faded = gradient.deriveTokenGradient('rgba(112, 220, 238, 0.5)', {
     background: DARK_BG,
     foreground: ONE_DARK_FG,
   });
@@ -349,7 +425,7 @@ test('createGradientEngine links split string runs, accepts C++ ced decorations,
     ['mtk4', '#98c379'],
     ['mtk5', '#c678dd'],
     ['mtk6', '#61afef'],
-    ['mtk8', '#e5c07b'],
+    ['mtk8', '#e4b49e'],
     ['ced-1-concept-1', '#7ec8b5'],
     ['ced-9-colorhighlight-1', '#ff00ff'],
   ]);
@@ -494,11 +570,12 @@ test('synthwave84.js integrates scanColors, C++ ced safety filtering, theme swit
   const wrapper = new FakeElement('span');
   const strSpan = new FakeElement('span', 'mtk4', { text: '"hello"', rect: { left: 0, right: 56, top: 10, bottom: 30 } });
   const cppEnumSpan = new FakeElement('span', 'mtk8 ced-2-enum-1', { text: 'StateFlag', rect: { left: 60, right: 132, top: 10, bottom: 30 } });
-  const bgCedSpan = new FakeElement('span', 'mtk8 ced-3-bg-1', { text: '#7ec8b5', rect: { left: 136, right: 192, top: 10, bottom: 30 } });
-  for (const el of [strSpan, cppEnumSpan, bgCedSpan]) {
+  const cppEnumMemberSpan = new FakeElement('span', 'mtk8 ced-4-enummember-1', { text: 'eNone', rect: { left: 136, right: 176, top: 10, bottom: 30 } });
+  const bgCedSpan = new FakeElement('span', 'mtk8 ced-3-bg-1', { text: '#7ec8b5', rect: { left: 180, right: 236, top: 10, bottom: 30 } });
+  for (const el of [strSpan, cppEnumSpan, cppEnumMemberSpan, bgCedSpan]) {
     el.classList = el.className.split(/\s+/);
   }
-  wrapper.append(strSpan, cppEnumSpan, bgCedSpan);
+  wrapper.append(strSpan, cppEnumSpan, cppEnumMemberSpan, bgCedSpan);
   viewLine.append(wrapper);
   viewLines.append(viewLine);
   editor.append(viewLines);
@@ -519,8 +596,9 @@ test('synthwave84.js integrates scanColors, C++ ced safety filtering, theme swit
     href: null,
     cssRules: [
       { selectorText: '.mtk4', style: { color: '#98c379' } },
-      { selectorText: '.mtk8', style: { color: '#e5c07b' } },
-      { selectorText: '.ced-2-enum-1', style: { color: '#dca3c9' } },
+      { selectorText: '.mtk8', style: { color: '#e4b49e' } },
+      { selectorText: '.ced-2-enum-1', style: { color: '#70dcee' } },
+      { selectorText: '.ced-4-enummember-1', style: { color: '#3eb498' } },
       { selectorText: '.ced-3-bg-1', style: { color: '#7ec8b5', backgroundColor: '#223344' } },
     ],
   };
@@ -586,6 +664,9 @@ test('synthwave84.js integrates scanColors, C++ ced safety filtering, theme swit
   assert.equal(strSpan.getAttribute(gradient.TOKEN_ATTR), 'true');
   assert.equal(strSpan.getAttribute(gradient.RAINBOW_STRING_ATTR), 'true');
   assert.equal(cppEnumSpan.getAttribute(gradient.TOKEN_ATTR), 'true');
+  assert.equal(cppEnumMemberSpan.getAttribute(gradient.TOKEN_ATTR), 'true');
+  assert.ok(createdStyles[1].textContent.includes('.mtk8{--synthwave-glow-strength:0.65;}'));
+  assert.ok(createdStyles[1].textContent.includes('.ced-4-enummember-1{--synthwave-glow-strength:0.72;}'));
   // ced-* with opaque backgroundColor must NOT be accepted into gradient painting.
   assert.equal(bgCedSpan.hasAttribute(gradient.TOKEN_ATTR), false);
 
@@ -603,6 +684,7 @@ test('synthwave84.js integrates scanColors, C++ ced safety filtering, theme swit
     assert.equal(sandbox.dark2026Synthwave.getStats().gradient.running, false);
     assert.equal(strSpan.hasAttribute(gradient.TOKEN_ATTR), false);
     assert.equal(cppEnumSpan.hasAttribute(gradient.TOKEN_ATTR), false);
+    assert.equal(cppEnumMemberSpan.hasAttribute(gradient.TOKEN_ATTR), false);
     sandbox.dark2026Synthwave.dispose();
     assert.equal(sandbox.dark2026Synthwave, undefined);
     assert.equal(createdStyles[0].removed, true);
