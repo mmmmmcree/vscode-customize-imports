@@ -737,6 +737,8 @@
     let frameId = 0;
     let linkFrameId = 0;
     let profileRefreshTimer = null;
+    let resizeTimer = null;
+    let resizeListenerAttached = false;
     let hasTokenPalette = false;
     let profileVersion = 0;
     let anchorHue = DEFAULT_ANCHOR_HUE;
@@ -1054,6 +1056,26 @@
       for (const rootEl of viewLineObservers.keys()) queueFromNode(rootEl);
     }
 
+    function relinkAllVisibleLines() {
+      resizeTimer = null;
+      if (!running || disposed) return;
+      for (const rootEl of viewLineObservers.keys()) {
+        if (!rootEl.isConnected) continue;
+        if (typeof rootEl.querySelectorAll === 'function') {
+          for (const line of rootEl.querySelectorAll('.view-line > span, .sticky-line-content > span')) {
+            pendingLinkParents.add(line);
+          }
+        }
+      }
+      scheduleLinkFlush();
+    }
+
+    function onResize() {
+      if (!running || disposed) return;
+      if (resizeTimer !== null) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(relinkAllVisibleLines, 120);
+    }
+
     function start(metadata) {
       if (disposed) return;
       updateMetadata(metadata);
@@ -1069,6 +1091,10 @@
       });
       const observeTarget = doc.body || doc.documentElement;
       if (observeTarget) discoveryObserver.observe(observeTarget, { childList: true, subtree: true });
+      if (!resizeListenerAttached && typeof env.addEventListener === 'function') {
+        env.addEventListener('resize', onResize, { passive: true });
+        resizeListenerAttached = true;
+      }
       refresh();
     }
 
@@ -1077,6 +1103,14 @@
       running = false;
       discoveryObserver?.disconnect();
       discoveryObserver = null;
+      if (resizeListenerAttached && typeof env.removeEventListener === 'function') {
+        env.removeEventListener('resize', onResize);
+        resizeListenerAttached = false;
+      }
+      if (resizeTimer !== null) {
+        clearTimeout(resizeTimer);
+        resizeTimer = null;
+      }
       for (const observer of viewLineObservers.values()) observer.disconnect();
       viewLineObservers.clear();
       pendingTokens.clear();

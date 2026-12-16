@@ -19,6 +19,8 @@
 
 /* An inset neon frame keeps the floating debugger's native size and drag area. */
 .monaco-workbench .debug-toolbar {
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
   background: linear-gradient(110deg,
     color-mix(in srgb, var(--customize-imports-neon-start) 10%, #11151d),
     color-mix(in srgb, var(--customize-imports-neon-middle) 9%, #11151d) 50%,

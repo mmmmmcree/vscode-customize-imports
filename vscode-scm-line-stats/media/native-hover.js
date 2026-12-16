@@ -26,14 +26,17 @@
     style.id = 'scm-line-stats-native-style';
     style.textContent = `
       .scm-lines-hover {
-        position:fixed; z-index:100000; box-sizing:border-box; width:340px;
-        max-width:calc(100vw - 24px); padding:0; border-radius:var(--vscode-cornerRadius-medium,5px);
+        position:fixed; z-index:100000; box-sizing:border-box; width:min(340px, calc(100vw - 24px));
+        max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); padding:0; border-radius:var(--vscode-cornerRadius-medium,5px);
         background:var(--vscode-editorHoverWidget-background,#252526);
         color:var(--vscode-editorHoverWidget-foreground,var(--vscode-foreground,#ccc));
         border:1px solid var(--vscode-editorHoverWidget-border,#454545);
         box-shadow:var(--vscode-shadow-lg,0 4px 12px #0005);
         font-family:var(--vscode-font-family,sans-serif); font-size:13px; line-height:19px;
-        user-select:text; overflow:hidden;
+        user-select:text; overflow-x:hidden; overflow-y:auto;
+      }
+      @media (max-aspect-ratio: 1/1), (max-width: 900px) {
+        .scm-lines-hover { width:min(300px, calc(100vw - 24px)); }
       }
       .monaco-reduce-motion .scm-lines-hover.fade-in { animation:none; }
       .scm-lines-hover .sl-header { padding:12px 12px 8px; }
@@ -235,10 +238,35 @@
       if (!owner?.isConnected || !card) { hide(); return; }
       const rect = owner.getBoundingClientRect();
       const size = card.getBoundingClientRect();
-      let left = rect.right + 8;
-      if (left + size.width > innerWidth - 12) left = rect.left - size.width - 8;
-      left = Math.max(12, Math.min(left, innerWidth - size.width - 12));
-      const top = Math.max(12, Math.min(rect.top, innerHeight - size.height - 12));
+      const pad = 12;
+      const gap = 8;
+      const vw = innerWidth;
+      const vh = innerHeight;
+      const inHorizontalPanel = Boolean(owner.closest?.('.part.panel.bottom, .part.panel.top'));
+      const fitsRight = !inHorizontalPanel && rect.right + gap + size.width <= vw - pad;
+      const fitsLeft = !inHorizontalPanel && rect.left - gap - size.width >= pad;
+      let left;
+      let top;
+      if (fitsRight) {
+        left = rect.right + gap;
+        top = Math.max(pad, Math.min(rect.top, vh - size.height - pad));
+      } else if (fitsLeft) {
+        left = rect.left - size.width - gap;
+        top = Math.max(pad, Math.min(rect.top, vh - size.height - pad));
+      } else {
+        // Portrait, narrow viewport, or bottom panel: flip vertically so the card
+        // stays fully visible without covering the hovered SCM row.
+        const anchorX = pointer && Number.isFinite(pointer.x) ? pointer.x - size.width / 2 : rect.left;
+        left = Math.max(pad, Math.min(anchorX, vw - size.width - pad));
+        const spaceBelow = vh - pad - (rect.bottom + gap);
+        const spaceAbove = rect.top - gap - pad;
+        if (spaceBelow >= size.height || (spaceBelow >= spaceAbove && spaceAbove < size.height)) {
+          top = rect.bottom + gap;
+        } else {
+          top = rect.top - size.height - gap;
+        }
+        top = Math.max(pad, Math.min(top, vh - size.height - pad));
+      }
       card.style.left = `${left}px`;
       card.style.top = `${top}px`;
     }
@@ -359,7 +387,7 @@
     listen(window, 'resize', hide);
 
     window[NAME] = {
-      version: '0.2.6',
+      version: '0.2.9',
       showForElement: show,
       dispose() {
         disposed = true;

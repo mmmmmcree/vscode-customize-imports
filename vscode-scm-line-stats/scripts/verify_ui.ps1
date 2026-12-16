@@ -1,11 +1,28 @@
 param(
-    [string]$CodeRoot = 'K:\Microsoft VS Code',
-    [string]$LoaderRoot = 'C:\Users\mmmmmcree\.vscode\extensions\be5invis.vscode-custom-css-7.5.1',
-    [string]$LanguagePacks = 'C:\Users\mmmmmcree\AppData\Roaming\Code\languagepacks.json',
+    [string]$CodeRoot,
+    [string]$LoaderRoot,
+    [string]$LanguagePacks,
     [string]$TestRoot,
     [string[]]$Locales = @('en', 'zh-cn')
 )
 $ErrorActionPreference = 'Stop'
+if (!$CodeRoot) {
+    $codeCmd = Get-Command code -ErrorAction SilentlyContinue
+    if ($codeCmd) { $CodeRoot = Split-Path (Split-Path $codeCmd.Source -Parent) -Parent }
+}
+if (!$CodeRoot -or !(Test-Path -LiteralPath (Join-Path $CodeRoot 'Code.exe'))) {
+    throw 'Could not locate VS Code installation directory. Pass -CodeRoot <path>.'
+}
+if (!$LoaderRoot) {
+    $loaderCandidate = Get-ChildItem -LiteralPath (Join-Path $env:USERPROFILE '.vscode\extensions') -Directory -Filter 'be5invis.vscode-custom-css-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    if ($loaderCandidate) { $LoaderRoot = $loaderCandidate.FullName }
+}
+if (!$LoaderRoot -or !(Test-Path -LiteralPath $LoaderRoot)) {
+    throw 'Could not locate be5invis.vscode-custom-css extension. Pass -LoaderRoot <path>.'
+}
+if (!$LanguagePacks) {
+    $LanguagePacks = Join-Path $env:APPDATA 'Code\languagepacks.json'
+}
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 Set-Location -LiteralPath $projectRoot
 if (!$TestRoot) { $TestRoot = Join-Path $projectRoot 'test-results\installed-ui' }

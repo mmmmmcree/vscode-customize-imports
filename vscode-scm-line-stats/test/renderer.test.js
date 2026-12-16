@@ -89,3 +89,103 @@ test('malformed and unrelated loader imports are preserved', () => {
   assert.equal(managedImport(null, 'file:///current.js'), false);
   assert.equal(managedImport('file:///globalStorage/local-tools.scm-line-stats/native-hover.js', ''), true);
 });
+
+test('native hover card flips vertically in portrait/narrow viewports and bottom panel without covering the row', async () => {
+  const vm = require('node:vm');
+  const [stringsSrc, protocolSrc, hoverSrc] = await Promise.all([
+    fs.readFile(path.resolve(__dirname, '../media/strings.js'), 'utf8'),
+    fs.readFile(path.resolve(__dirname, '../media/protocol.js'), 'utf8'),
+    fs.readFile(path.resolve(__dirname, '../media/native-hover.js'), 'utf8'),
+  ]);
+  function makeNode(tag, className = '') {
+    const attrs = new Map();
+    const node = {
+      tagName: tag.toUpperCase(),
+      className,
+      id: '',
+      textContent: '',
+      children: [],
+      isConnected: true,
+      style: {},
+      classList: {
+        _set: new Set(className.split(/\s+/).filter(Boolean)),
+        add(...cs) { cs.forEach(c => this._set.add(c)); },
+        remove(...cs) { cs.forEach(c => this._set.delete(c)); },
+      },
+      append(...nodes) { this.children.push(...nodes); },
+      appendChild(n) { n._parent = this; this.children.push(n); return n; },
+      replaceChildren() { this.children = []; },
+      remove() {
+        this.isConnected = false;
+        if (this._parent) this._parent.children = this._parent.children.filter(c => c !== this);
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      removeAttribute(k) { attrs.delete(k); },
+      matches: () => false,
+      querySelector: () => null,
+      closest: () => null,
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 300, bottom: 130, width: 300, height: 130 }),
+    };
+    return node;
+  }
+  const head = makeNode('head');
+  const workbench = makeNode('div', 'monaco-workbench');
+  const sandbox = {
+    console,
+    Element: Object,
+    innerWidth: 540,
+    innerHeight: 960,
+    MutationObserver: class { observe() {} disconnect() {} },
+    setTimeout, clearTimeout,
+    addEventListener() {}, removeEventListener() {},
+    document: {
+      readyState: 'complete',
+      documentElement: { lang: 'en' },
+      head,
+      body: workbench,
+      addEventListener() {}, removeEventListener() {},
+      createElement: tag => makeNode(tag),
+      querySelector: sel => (sel === '.monaco-workbench' ? workbench : null),
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(`${stringsSrc}\n${protocolSrc}\n${hoverSrc}`, sandbox);
+
+  const hoverApi = sandbox.scmLineStatsNativeHover;
+  assert.ok(hoverApi);
+
+  // Case 1: Portrait narrow viewport (540x960) with wide sidebar row (left=20, right=280, top=180, bottom=202).
+  // Card is 300px wide: neither right (280+8+300=588 > 528) nor left (20-8-300 < 12) fits -> must place below row.
+  const narrowRow = makeNode('div', 'resource');
+  narrowRow.setAttribute('data-tooltip', 'Modified\nChanges: +12 −3\nsrc/app.js\nTotal: +12 −3 · 1 file\u2063');
+  narrowRow.getBoundingClientRect = () => ({ left: 20, top: 180, right: 280, bottom: 202, width: 260, height: 22 });
+  hoverApi.showForElement(narrowRow, false);
+  let card = workbench.children.find(c => c.id === 'scm-line-stats-hover');
+  assert.ok(card);
+  assert.equal(parseFloat(card.style.top), 210, 'card placed below row (bottom + 8) without covering it');
+  assert.ok(parseFloat(card.style.left) >= 12 && parseFloat(card.style.left) + 300 <= 540 - 12);
+
+  // Case 2: SCM docked in bottom panel near viewport bottom (top=860, bottom=882) -> must flip ABOVE row.
+  const bottomRow = makeNode('div', 'resource');
+  bottomRow.setAttribute('data-tooltip', 'Modified\nChanges: +5 −1\nsrc/index.js\nTotal: +5 −1 · 1 file\u2063');
+  bottomRow.closest = sel => (sel.includes('.part.panel.bottom') ? {} : null);
+  bottomRow.getBoundingClientRect = () => ({ left: 16, top: 860, right: 524, bottom: 882, width: 508, height: 22 });
+  hoverApi.showForElement(bottomRow, false);
+  card = workbench.children.find(c => c.id === 'scm-line-stats-hover');
+  assert.equal(parseFloat(card.style.top), 860 - 130 - 8, 'card flips above bottom-panel row');
+
+  // Case 3: Landscape viewport (1920x1080) with left sidebar (left=0, right=300) -> keeps side-by-side right placement.
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 1080;
+  const landscapeRow = makeNode('div', 'resource');
+  landscapeRow.setAttribute('data-tooltip', 'Modified\nChanges: +4 −2\nsrc/main.js\nTotal: +4 −2 · 1 file\u2063');
+  landscapeRow.getBoundingClientRect = () => ({ left: 0, top: 200, right: 300, bottom: 222, width: 300, height: 22 });
+  hoverApi.showForElement(landscapeRow, false);
+  card = workbench.children.find(c => c.id === 'scm-line-stats-hover');
+  assert.equal(parseFloat(card.style.left), 308);
+  assert.equal(parseFloat(card.style.top), 200);
+
+  hoverApi.dispose();
+});

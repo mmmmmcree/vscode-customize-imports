@@ -315,7 +315,7 @@
 
   function createTrailScene(canvas) {
     const ctx = canvas.getContext('2d');
-    let width = 0, height = 0;
+    let width = 0, height = 0, lastRatio = 0;
     let dirty = null;
     let nextDirty = null;
     let shown = false;
@@ -326,11 +326,17 @@
       canvas.style.visibility = visible ? 'visible' : 'hidden';
     }
 
-    function expandDirty(minX, minY, maxX, maxY) {
-      const x0 = Math.max(0, Math.floor(minX));
-      const y0 = Math.max(0, Math.floor(minY));
-      const x1 = Math.min(width, Math.ceil(maxX));
-      const y1 = Math.min(height, Math.ceil(maxY));
+    function expandDirty(minX, minY, maxX, maxY, clipRect) {
+      let x0 = Math.max(0, Math.floor(minX));
+      let y0 = Math.max(0, Math.floor(minY));
+      let x1 = Math.min(width, Math.ceil(maxX));
+      let y1 = Math.min(height, Math.ceil(maxY));
+      if (clipRect) {
+        x0 = Math.max(x0, Math.floor(clipRect.left));
+        y0 = Math.max(y0, Math.floor(clipRect.top));
+        x1 = Math.min(x1, Math.ceil(clipRect.right));
+        y1 = Math.min(y1, Math.ceil(clipRect.bottom));
+      }
       if (x1 <= x0 || y1 <= y0) return;
       if (!nextDirty) nextDirty = { x0, y0, x1, y1 };
       else {
@@ -342,12 +348,14 @@
     }
 
     function updateSize(w, h) {
-      width = w; height = h;
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      if (w === width && h === height && ratio === lastRatio) return false;
+      width = w; height = h; lastRatio = ratio;
       canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       dirty = null;
       nextDirty = null;
+      return true;
     }
 
     function clearDirty() {
@@ -452,7 +460,7 @@
     }
 
     /** 烟雾：软径向渐变圆。source-over 保留色相；每颗 peak 已含速度浓度倍率。 */
-    function drawSmokeShapes(targetCtx, model) {
+    function drawSmokeShapes(targetCtx, model, clipRect) {
       const smokes = model.smokes;
       const color = colorFrame.tail;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -473,13 +481,18 @@
         targetCtx.arc(s.x, s.y, r, 0, Math.PI * 2);
         targetCtx.fill();
       }
-      if (smokes.length > 0) expandDirty(minX - 2, minY - 2, maxX + 2, maxY + 2);
+      if (smokes.length > 0) expandDirty(minX - 2, minY - 2, maxX + 2, maxY + 2, clipRect);
     }
 
     /* ---- 本体和低强度泛光只描边一次，避免多遍叠亮半透明区域。 ---- */
 
-    function drawTrailGlow(model) {
+    function drawTrailGlow(model, clipRect) {
       ctx.save();
+      if (clipRect) {
+        ctx.beginPath();
+        ctx.rect(clipRect.left, clipRect.top, clipRect.width, clipRect.height);
+        ctx.clip();
+      }
       const { yScale, lineWidth } = brushOf(model);
       // 本体可见度 = idle 淡出 × 长度淡出：拖尾收缩到≈光标尺寸时随实心条一起消失，
       // 不让占位圆头在条已没后还靠 idle/烟雾时长残留。
@@ -510,18 +523,23 @@
       }
       const padX = lineWidth + CONFIG.GLOW_BLUR_PX * 3 + 6;
       const padY = lineWidth * yScale + CONFIG.GLOW_BLUR_PX * 3 + 6;
-      expandDirty(minX - padX, minY - padY, maxX + padX, maxY + padY);
+      expandDirty(minX - padX, minY - padY, maxX + padX, maxY + padY, clipRect);
     }
 
-    function drawTrailGlowSmoke(model) {
-      drawTrailGlow(model);
+    function drawTrailGlowSmoke(model, clipRect) {
+      drawTrailGlow(model, clipRect);
       if (model.smokes.length > 0) {
         ctx.save();
+        if (clipRect) {
+          ctx.beginPath();
+          ctx.rect(clipRect.left, clipRect.top, clipRect.width, clipRect.height);
+          ctx.clip();
+        }
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = model.globalAlpha;
         ctx.shadowColor = 'transparent';
         ctx.shadowBlur = 0;
-        drawSmokeShapes(ctx, model);
+        drawSmokeShapes(ctx, model, clipRect);
         ctx.restore();
       }
     }
@@ -556,6 +574,22 @@
     removers.push(() => target.removeEventListener(type, listener, options));
   }
 
+  function resolveClipElement(target) {
+    const editor = target.closest?.('.monaco-editor');
+    return editor?.querySelector?.('.overflow-guard') || editor || null;
+  }
+
+  function readClipRect(data) {
+    if (!data.clipEl || !data.clipEl.isConnected) data.clipEl = resolveClipElement(data.target);
+    if (!data.clipEl || typeof data.clipEl.getBoundingClientRect !== 'function') return null;
+    const rect = data.clipEl.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 ? rect : null;
+  }
+
+  function intersectsRect(a, b) {
+    return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  }
+
   function syncCursor(data) {
     const { target, model } = data;
     if (!target.isConnected) return false;
@@ -564,6 +598,10 @@
     if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') return false;
     const rect = target.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
+    const clipRect = readClipRect(data);
+    data.clipRect = clipRect;
+    if (clipRect && !intersectsRect(rect, clipRect)) return false;
+    if (rect.right <= 0 || rect.left >= window.innerWidth || rect.bottom <= 0 || rect.top >= window.innerHeight) return false;
     if (rect.left === data.lastX && rect.top === data.lastY) return false;
     model.updateCursorSize(rect.width, rect.height);
     if (isScrolling) model.setImmediate(rect.left, rect.top);
@@ -572,14 +610,28 @@
     return !isScrolling;
   }
 
+  function snapAllCursors() {
+    for (const data of trails.values()) {
+      if (!data.target.isConnected) continue;
+      const rect = data.target.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        data.clipRect = readClipRect(data);
+        data.model.updateCursorSize(rect.width, rect.height);
+        data.model.setImmediate(rect.left, rect.top);
+        data.lastX = rect.left; data.lastY = rect.top;
+      }
+    }
+  }
+
   function scanCursors() {
     if (disposed || !isFocused || document.hidden || reducedMotion.matches || isScrolling) return;
+    if (scene?.updateSize(window.innerWidth, window.innerHeight)) snapAllCursors();
     const seen = new Set();
     let changed = false;
     for (const target of document.querySelectorAll('.monaco-editor .cursor')) {
       if (seen.size >= 64) break;
       seen.add(target);
-      if (!trails.has(target)) trails.set(target, { model: createTrailModel(), target, lastX: NaN, lastY: NaN });
+      if (!trails.has(target)) trails.set(target, { model: createTrailModel(), target, clipEl: null, clipRect: null, lastX: NaN, lastY: NaN });
       changed = syncCursor(trails.get(target)) || changed;
     }
     for (const target of trails.keys()) if (!seen.has(target)) trails.delete(target);
@@ -623,8 +675,13 @@
       return;
     }
     syncPalette();
+    if (scene.updateSize(window.innerWidth, window.innerHeight)) {
+      snapAllCursors();
+      scene.clear();
+      return;
+    }
     scene.beginFrame();
-    for (const data of trails.values()) if (data.model.visible) scene.drawTrail(data.model);
+    for (const data of trails.values()) if (data.model.visible) scene.drawTrail(data.model, data.clipRect);
     scene.endFrame();
     scheduleNextFrame(performance.now());
   }
@@ -640,7 +697,12 @@
     if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
     lastTimeMs = 0; lastDrawMs = 0;
   }
-  function updateCanvasSize() { scene?.updateSize(window.innerWidth, window.innerHeight); }
+  function updateCanvasSize() {
+    stopAnimation();
+    scene?.clear();
+    scene?.updateSize(window.innerWidth, window.innerHeight);
+    snapAllCursors();
+  }
   function focusChanged() {
     isFocused = document.hasFocus();
     if (isFocused && !document.hidden && !reducedMotion.matches) { scanCursors(); }
@@ -669,15 +731,7 @@
         isScrolling = false;
         // Snap cursor anchors silently after scrolling stops so the next real
         // cursor movement starts cleanly without flying across the viewport.
-        for (const data of trails.values()) {
-          if (!data.target.isConnected) continue;
-          const rect = data.target.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            data.model.updateCursorSize(rect.width, rect.height);
-            data.model.setImmediate(rect.left, rect.top);
-            data.lastX = rect.left; data.lastY = rect.top;
-          }
-        }
+        snapAllCursors();
       }, 100);
     }, { capture: true, passive: true });
     listen(window, 'focus', focusChanged);

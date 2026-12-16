@@ -1,7 +1,38 @@
-.editor-group-watermark > .letterpress {
+.editor-group-watermark-wrapper {
+  container-type: inline-size;
+}
+.editor-group-watermark .letterpress {
   background-image: var(--customize-imports-watermark) !important;
+  background-position: center !important;
+  background-size: contain !important;
   opacity: 0.95;
   overflow: visible;
   filter: none;
   transform: scale(1.5, 1.5);
+}
+/* Keep the wide watermark contained in portrait, narrow, or auxiliary editor groups. */
+.monaco-workbench .part.editor > .content.auxiliary .editor-group-container.empty .editor-group-watermark .letterpress {
+  max-width: min(200px, 100%);
+  overflow: hidden;
+  transform: none;
+}
+@media (max-aspect-ratio: 1/1), (max-width: 960px) {
+  .editor-group-watermark .letterpress {
+    max-width: min(256px, 100%);
+    overflow: hidden;
+    transform: scale(1.12, 1.12);
+  }
+}
+@media (max-width: 640px) {
+  .editor-group-watermark .letterpress {
+    overflow: hidden;
+    transform: none;
+  }
+}
+@container (max-width: 440px) {
+  .editor-group-watermark .letterpress {
+    max-width: min(220px, 100%);
+    overflow: hidden;
+    transform: none;
+  }
 }

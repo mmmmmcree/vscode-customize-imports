@@ -757,3 +757,11 @@ test('createGradientEngine avoids forced layout during writes and skips full res
   assert.equal(frames.length, 0, 'scrolling out a view-line must not schedule a full-viewport rescan');
   engine.dispose();
 });
+
+test('synthwave84.css includes portrait responsive hover sizing, right-side activitybar indicator, and statusbar clip', () => {
+  const css = fs.readFileSync(path.resolve(__dirname, '../media/synthwave84.css'), 'utf8');
+  assert.match(css, /\.activitybar\.right\s+\.action-item\.checked::after/);
+  assert.match(css, /\.part\.statusbar\.dark2026-synthwave-debugging\s*\{[^}]*overflow:\s*hidden/);
+  assert.match(css, /@media\s*\(max-aspect-ratio:\s*1\/1\)/);
+  assert.match(css, /max-height:\s*calc\(100vh - 24px\)/);
+});
