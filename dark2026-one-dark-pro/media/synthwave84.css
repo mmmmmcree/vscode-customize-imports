@@ -288,27 +288,62 @@
 .dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item,
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label {
   position: relative;
+}
+.dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label {
   box-shadow: inset 0 -5px 25px transparent;
   transition: box-shadow 300ms ease;
 }
-.dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked,
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label.checked {
-  box-shadow: inset 0 -5px 25px color-mix(in srgb, var(--synthwave-selection-glow) 14%, transparent);
+  box-shadow: inset 0 -5px 25px color-mix(in srgb, var(--synthwave-selection-glow) 16%, transparent);
 }
-/* The indicator owns our paint; action-item pseudos remain native drop targets. */
-.dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator {
+.dark2026-synthwave.modern-ui-tabs .settings-tabs-widget .monaco-action-bar .action-item > .action-label {
+  padding: 3px 8px 6px !important;
+}
+/* The indicator owns our paint; action-item pseudos remain native drop targets.
+   In VS Code 1.150+ Modern UI connected tabs, the active indicator uses borders
+   and ::before/::after for 7px tab shoulders. Override all geometry on the
+   checked indicator so the neon bar spans 100% of the host tab edge-to-edge. */
+.dark2026-synthwave.monaco-workbench:not(.modern-ui-tabs) .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator {
   top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
   left: 0 !important;
   width: 100% !important;
-  height: 100%;
-  pointer-events: none;
+  height: 100% !important;
+  margin: 0 !important;
+  border: 0 !important;
+  transform: none !important;
+  pointer-events: none !important;
+  box-shadow: inset 0 -5px 25px transparent;
+  transition: box-shadow 300ms ease;
 }
-.dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::before {
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator {
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  border: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  transform: none !important;
+  pointer-events: none !important;
+  box-shadow: inset 0 -5px 25px color-mix(in srgb, var(--synthwave-selection-glow) 18%, transparent) !important;
+  transition: box-shadow 300ms ease;
+}
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator > .tab-connected-edge {
+  inset: 0 !important;
+  clip-path: none !important;
+}
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::before {
   display: none !important;
+  content: none !important;
 }
-.dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after,
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after,
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label::after {
-  content: '';
+  content: '' !important;
 }
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label {
   border-bottom-color: transparent !important;
@@ -316,60 +351,94 @@
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label:not(.checked):hover {
   border-bottom-color: color-mix(in srgb, var(--synthwave-selection-glow) 35%, transparent) !important;
 }
-.dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item:is(:focus-visible, :has(> .action-label:focus-visible)) > .active-item-indicator {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--synthwave-selection-glow) 65%, transparent);
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item:is(:focus-visible, :has(> .action-label:focus-visible)) > .active-item-indicator {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--synthwave-selection-glow) 65%, transparent) !important;
+}
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked:is(:focus-visible, :has(> .action-label:focus-visible)) > .active-item-indicator {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--synthwave-selection-glow) 65%, transparent),
+    inset 0 -5px 25px color-mix(in srgb, var(--synthwave-selection-glow) 18%, transparent) !important;
 }
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label:focus-visible {
   outline: 1px solid var(--synthwave-selection-glow) !important;
   outline-offset: 2px;
 }
-/* Footer navigation keeps the native indicator above its labels. */
-.dark2026-synthwave .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item {
+/* Footer navigation keeps the native indicator above its labels.
+   In Modern UI connected tabs, the footer indicator is vertically flipped via
+   scaleY(-1), so local bottom:0 already sits at the visual top edge. */
+.dark2026-synthwave.modern-ui.modern-ui-connected-editor-tabs.monaco-workbench:not(.agent-sessions-workbench) .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator {
+  transform: scaleY(-1) !important;
+}
+.dark2026-synthwave.monaco-workbench:not(.modern-ui-connected-editor-tabs) .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator,
+.dark2026-synthwave.monaco-workbench.agent-sessions-workbench .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator {
   box-shadow: inset 0 5px 25px transparent;
 }
-.dark2026-synthwave .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked {
-  box-shadow: inset 0 5px 25px color-mix(in srgb, var(--synthwave-selection-glow) 14%, transparent);
-}
-.dark2026-synthwave .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after {
-  top: 0;
-  bottom: auto;
+.dark2026-synthwave.monaco-workbench:not(.modern-ui-connected-editor-tabs) .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator,
+.dark2026-synthwave.monaco-workbench.agent-sessions-workbench .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator {
+  box-shadow: inset 0 5px 25px color-mix(in srgb, var(--synthwave-selection-glow) 18%, transparent) !important;
 }
 
 .dark2026-synthwave .part.editor .tabs-container > .tab {
-  box-shadow: inset 0 -5px 25px #fc28a800;
   position: relative;
+}
+.dark2026-synthwave.monaco-workbench:not(.modern-ui-tabs) .part.editor .tabs-container > .tab {
+  box-shadow: inset 0 -5px 25px #fc28a800;
   transition: box-shadow 300ms ease;
 }
-.dark2026-synthwave .part.editor .tabs-container > .tab.active {
-  box-shadow: inset 0 -5px 25px #fc28a825;
+.dark2026-synthwave.monaco-workbench:not(.modern-ui-tabs) .part.editor .tabs-container > .tab.active {
+  box-shadow: inset 0 -5px 25px #fc28a825 !important;
 }
-.dark2026-synthwave .part.editor .tabs-container > .tab.active > .tab-border-top-container {
+.dark2026-synthwave.modern-ui-tabs.monaco-workbench .part.editor .tabs-container > .tab > .tab-fill {
+  transition: box-shadow 300ms ease;
+}
+.dark2026-synthwave.modern-ui-tabs.monaco-workbench .part.editor .tabs-container > .tab.active > .tab-fill {
+  box-shadow: inset 0 -5px 25px #fc28a825 !important;
+}
+.dark2026-synthwave.monaco-workbench .part.editor .tabs-container > .tab.active > .tab-border-top-container,
+.dark2026-synthwave.monaco-workbench .part.editor .tabs-container > .tab.active > .tab-fill::before,
+.dark2026-synthwave.monaco-workbench .part.editor .tabs-container > .tab.active > .tab-fill::after {
   display: none !important;
 }
-.dark2026-synthwave .part.editor .tabs-container > .tab > .tab-border-bottom-container,
-.dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after,
+.dark2026-synthwave.monaco-workbench .part.editor .tabs-container > .tab > .tab-border-bottom-container,
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after,
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label::after {
   display: block !important;
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
+  position: absolute !important;
+  top: auto !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
   height: 4px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
   background-image: var(--synthwave-selection-edge, linear-gradient(to right, #fc28a8, #03edf9)) !important;
   /* Both states share this transition so opacity and clipping reverse together. */
   opacity: 0;
   clip-path: inset(0 100% 0 0);
   transition: opacity 300ms ease, clip-path 300ms ease;
-  pointer-events: none;
-  z-index: 10;
+  pointer-events: none !important;
+  z-index: 10 !important;
 }
-.dark2026-synthwave .part.editor .tabs-container > .tab.active > .tab-border-bottom-container,
-.dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator::after,
+.dark2026-synthwave.monaco-workbench .part.editor .tabs-container > .tab.active > .tab-border-bottom-container,
+.dark2026-synthwave.monaco-workbench .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator::after,
 .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label.checked::after {
-  opacity: 1;
-  clip-path: inset(0 0 0 0);
+  opacity: 1 !important;
+  clip-path: inset(0 0 0 0) !important;
 }
+.dark2026-synthwave.monaco-workbench:not(.modern-ui-connected-editor-tabs) .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after,
+.dark2026-synthwave.monaco-workbench.agent-sessions-workbench .pane-composite-part > .header-or-footer.footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after {
+  top: 0 !important;
+  bottom: auto !important;
+}
+.dark2026-synthwave.monaco-reduce-motion .part.editor .tabs-container > .tab,
+.dark2026-synthwave.monaco-reduce-motion .part.editor .tabs-container > .tab > .tab-fill,
+.dark2026-synthwave.monaco-reduce-motion .part.editor .tabs-container > .tab > .tab-border-bottom-container,
 .dark2026-synthwave.monaco-reduce-motion .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item,
+.dark2026-synthwave.monaco-reduce-motion .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator,
 .dark2026-synthwave.monaco-reduce-motion .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after,
 .dark2026-synthwave.monaco-reduce-motion :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label,
 .dark2026-synthwave.monaco-reduce-motion :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label::after {
@@ -378,8 +447,10 @@
 @media (prefers-reduced-motion: reduce) {
   .dark2026-synthwave .monaco-sash::before,
   .dark2026-synthwave .part.editor .tabs-container > .tab,
+  .dark2026-synthwave .part.editor .tabs-container > .tab > .tab-fill,
   .dark2026-synthwave .part.editor .tabs-container > .tab > .tab-border-bottom-container,
   .dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item,
+  .dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator,
   .dark2026-synthwave .pane-composite-part > :is(.title, .header-or-footer) > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item > .active-item-indicator::after,
   .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label,
   .dark2026-synthwave :is(.settings-tabs-widget, .extension-editor > .body > .navbar) .monaco-action-bar .action-item > .action-label::after,
@@ -391,19 +462,29 @@
     animation: none !important;
   }
 }
-.dark2026-synthwave :is(.activitybar, .pane-composite-bar) .action-item.checked {
-  box-shadow: inset 0 -5px 25px #fc28a825;
+.dark2026-synthwave.monaco-workbench:not(.modern-ui) :is(.activitybar, .pane-composite-bar) .action-item.checked {
+  box-shadow: inset 0 -5px 25px #fc28a825 !important;
 }
-.dark2026-synthwave .activitybar .action-item.checked::after {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: linear-gradient(to bottom, #fc28a8, #03edf9);
-  pointer-events: none;
+.dark2026-synthwave.modern-ui.monaco-workbench .part.activitybar .action-item.checked > .active-item-indicator {
+  box-shadow: inset 0 -5px 25px #fc28a825 !important;
 }
-.dark2026-synthwave .activitybar.right .action-item.checked::after {
-  inset: 0 0 0 auto;
+.dark2026-synthwave.monaco-workbench .part.activitybar > .content:not(.dragged-over) .composite-bar > .monaco-action-bar .action-item.checked::after {
+  content: '' !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  right: auto !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 4px !important;
+  height: 100% !important;
+  background: linear-gradient(to bottom, #fc28a8, #03edf9) !important;
+  pointer-events: none !important;
+  z-index: 10 !important;
+}
+.dark2026-synthwave.monaco-workbench .part.activitybar.right > .content:not(.dragged-over) .composite-bar > .monaco-action-bar .action-item.checked::after {
+  right: 0 !important;
+  left: auto !important;
 }
 @media (max-aspect-ratio: 1/1), (max-width: 900px) {
   .dark2026-synthwave :is(.scm-lines-hover, .monaco-hover.history-item-hover) {
